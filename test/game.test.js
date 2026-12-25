@@ -1,9 +1,10 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../tools/db.mjs';
 import { questions } from '../questions.js';
 
 const { db, call } = await openDb();
+after(() => db.close());
 const state = l => l.find(m => m.t === 'state');
 const code = l => l.find(m => m.t === 'error')?.code;
 const q = async (s, p) => (await db.query(s, p)).rows;
