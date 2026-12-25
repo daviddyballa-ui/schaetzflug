@@ -184,3 +184,30 @@ test('Rausgeflogen und Schlüssel weg: Mit demselben Namen gibt es den Platz sam
   assert.deepEqual([l[0].id, l[0].token, s.players.length, s.players.find(p => p.id === l[0].id).score], [g.ps[0].id, neu, 2, 777]);
   assert.equal((await g.ps[0].send('poll'))[0].t, 'kicked');
 });
+
+test('Sprachen: Oberfläche vollständig, Platzhalter und Fragen passen', async () => {
+  const { texts } = await import('../tools/texte.mjs'), { LANGS } = await import('../tools/langs.mjs');
+  const marks = s => (s.match(/\{\d\}/g) ?? []).sort().join(), byId = new Map(questions.map(x => [x.id, x]));
+  assert.ok(LANGS.includes('en'));
+  for (const l of LANGS) {
+    const d = await import(`../public/lang/${l}.js`);
+    assert.deepEqual(texts().filter(k => !d.ui[k]), [], l + ': Texte fehlen');
+    for (const [k, v] of Object.entries(d.ui)) assert.equal(marks(v), marks(k), `${l}: ${k}`);
+    for (const [id, e] of Object.entries(d.questions)) {
+      const o = byId.get(id);
+      assert.ok(o?.active && e.q.length < 140 && /[?？؟]$/.test(e.q) && e.i && !!e.u === !!o.u, `${l} ${id}`);
+    }
+  }
+});
+test('Englische Runde: Kennung statt nur deutscher Text, keine rein deutschen Fragen', async () => {
+  const { questions: en } = await import('../public/lang/en.js');
+  const g = await setup(['Ann'], { lang: 'en', mode: 'mix', rounds: 20, seconds: 20 });
+  assert.equal(g.s0.settings.lang, 'en');
+  const list = async pin => (await q('select list from schaetzflug.rooms where pin = $1', [pin]))[0].list;
+  const s = await g.next(), l = await list(g.c.pin);
+  assert.equal(l.length, 20); assert.ok(en[s.q.id]); assert.equal(s.q.a, undefined); assert.equal(s.q.i, undefined);
+  for (const x of l) assert.ok(en[x.id], x.q);
+  const only = await setup(['Bob'], { lang: 'en', cats: ['Deutschland'] });
+  await only.next(); assert.ok((await list(only.c.pin)).length > 0, 'nie ohne Fragen');
+  const de = await setup(['Cem'], {}); assert.equal((await de.next()).q.id, undefined);
+});

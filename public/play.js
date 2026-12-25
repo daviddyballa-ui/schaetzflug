@@ -2,6 +2,9 @@ import { $, $$, esc, num, FINISH, diffText, connect, store, uuid, standings, fin
 import { OPTIONS, randomAvatar, headSvg, planeSvg } from './art.js';
 import { createSky } from './sky.js';
 import { logoSvg } from './logo.js';
+import { t, lang, setLang, firstLang, langMenu, localQ, serverText, seps } from './i18n.js';
+
+await setLang(firstLang(store.get('lang')));
 
 const REVEAL_WAIT = 3800; // so lange läuft die Auflösung auf dem großen Bildschirm
 const app = $('#app'), sky = createSky($('#sky'));
@@ -59,10 +62,10 @@ const net = connect({
 
 // Hilft das Warten nicht, hilft Neuladen. Vorher prüfen, ob wieder Netz da ist, sonst landet man auf einer Fehlerseite.
 $('#net').onclick = async () => {
-  const b = $('#net'), was = b.innerHTML; b.disabled = true; b.textContent = 'Prüfe das Netz…';
+  const b = $('#net'), was = b.innerHTML; b.disabled = true; b.textContent = t`Prüfe das Netz…`;
   const ok = await Promise.race([fetch('./icon.svg?' + Date.now(), { cache: 'no-store' }).then(r => r.ok, () => false), new Promise(r => setTimeout(r, 4000, false))]);
   if (ok) return location.reload();
-  b.textContent = 'Noch kein Netz. Ist das WLAN an?';
+  b.textContent = t`Noch kein Netz. Ist das WLAN an?`;
   setTimeout(() => { b.innerHTML = was; b.disabled = false; }, 2500);
 };
 
@@ -76,6 +79,9 @@ const handlers = {
   },
   state(m) {
     if (!session || m.pin !== session.pin || taken) return;
+    const l = m.settings.lang ?? 'de'; // alle in einer Runde spielen in derselben Sprache
+    if (l !== lang) return setLang(l).then(() => { screen = ''; handlers.state(m); });
+    m = { ...m, q: localQ(m.q) };
     state = m;
     since = Date.now() - m.sinceMs;
     if (m.phase === 'lobby') input = noInput(0); // neues Spiel, alte Tipps vergessen
@@ -93,7 +99,7 @@ const handlers = {
     }
     if (session) { // Wiedereinstieg hat nicht geklappt
       if (sent?.t === 'join' && sent.token !== session.token) return; // Antwort auf eine überholte Anfrage
-      if (m.code === 'gone' || m.code === 'pin') dropSession(seenSession ? 'Das Spiel gibt es nicht mehr. Gib eine neue PIN ein.' : '', seenSession);
+      if (m.code === 'gone' || m.code === 'pin') dropSession(seenSession ? t`Das Spiel gibt es nicht mehr. Gib eine neue PIN ein.` : '', seenSession);
       return;
     }
     if (waitingFor === 'pin' && m.code === 'gone') { // PIN stimmt
@@ -101,15 +107,15 @@ const handlers = {
       return render();
     }
     waitingFor = null;
-    form.error = { code: m.code === 'name' ? 'name' : 'pin', text: m.text };
+    form.error = { code: m.code === 'name' ? 'name' : 'pin', text: serverText(m.text) };
     local = form.error.code === 'pin' ? 'home' : 'join';
     screen = '';
     render();
     const field = $(`#${form.error.code}`);
     field?.focus(); field?.select();
   },
-  gone() { if (session) dropSession('Das Spiel gibt es nicht mehr. Gib eine neue PIN ein.', true); },
-  kicked() { dropSession('Du bist nicht mehr in der Runde. Du kannst wieder einsteigen.'); },
+  gone() { if (session) dropSession(t`Das Spiel gibt es nicht mehr. Gib eine neue PIN ein.`, true); },
+  kicked() { dropSession(t`Du bist nicht mehr in der Runde. Du kannst wieder einsteigen.`); },
 };
 
 function dropSession(note = '', forgetPin = false) {
@@ -151,7 +157,7 @@ function render() {
     screen = key;
     clearInterval(clock);
     app.className = 'screen ' + view.name;
-    app.innerHTML = view() + (EXIT.has(view) ? '<button type="button" class="quiet" data-do="out">Zur Startseite</button>' : '');
+    app.innerHTML = view() + (EXIT.has(view) ? '<button type="button" class="quiet" data-do="out">' + t`Zur Startseite` + '</button>' : '');
     app.scrollTop = 0;
     after[view.name]?.();
   }
@@ -162,48 +168,48 @@ function render() {
 const EXIT = new Set([viewIntro, viewSent, viewLook, viewResult, viewBoard]);
 const after = {};
 
-const head = right => `<header class="bar"><b>Frage ${state.round} von ${state.rounds}</b><span>${right ?? esc(state.q.cat)}</span></header>`;
+const head = right => `<header class="bar"><b>${t`Frage ${state.round} von ${state.rounds}`}</b><span>${right ?? esc(state.q.cat)}</span></header>`;
 const pass = (top, stub, cls = '') => `<div class="pass ${cls}"><div class="pass-top">${top}</div><div class="pass-stub">${stub}</div></div>`;
 
 // ---------- Beitreten ----------
-function viewConnecting() { return '<div class="card center"><p>Verbinde…</p></div>'; }
+function viewConnecting() { return `<div class="card center"><p>${t`Verbinde…`}</p></div>`; }
 function viewTaken() {
-  return `<div class="card center"><h1>Woanders offen</h1><p>Das Spiel läuft schon in einem anderen Tab. Spiel dort weiter oder hol es hierher.</p>
-    <button class="go wide" data-do="reload">Hier weiterspielen</button></div>`;
+  return `<div class="card center"><h1>${t`Woanders offen`}</h1><p>${t`Das Spiel läuft schon in einem anderen Tab. Spiel dort weiter oder hol es hierher.`}</p>
+    <button class="go wide" data-do="reload">${t`Hier weiterspielen`}</button></div>`;
 }
-after.viewTaken = () => say('Das Spiel ist in einem anderen Tab offen.');
+after.viewTaken = () => say(t`Das Spiel ist in einem anderen Tab offen.`);
 
 const problem = code => `<p class="problem" id="${code}-problem" role="alert">${form.error?.code === code ? esc(form.error.text) : ''}</p>`;
 const invalid = code => (form.error?.code === code ? 'aria-invalid="true"' : '') + ` aria-describedby="${code}-problem"`;
 function viewHome() {
   const open = store.get('host');
-  return `<header class="title"><h1>${logoSvg()}</h1><p>Das Schätzspiel für die ganze Familie</p></header>
+  return `<div class="langs">${langMenu()}</div><header class="title"><h1>${logoSvg()}</h1><p>${t`Das Schätzspiel für die ganze Familie`}</p></header>
     <div class="doors">
       <form id="join" class="card" novalidate>
         ${form.note ? `<p class="note">${esc(form.note)}</p>` : ''}
-        <h2><label for="pin">Mitspielen</label></h2>
-        <input id="pin" class="mono" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="go" placeholder="Spiel-PIN" value="${esc(form.pin)}" ${invalid('pin')}>${problem('pin')}
-        <button class="go wide">Los geht’s</button>
-        <p class="soft">Die PIN steht auf dem großen Bildschirm.</p>
+        <h2><label for="pin">${t`Mitspielen`}</label></h2>
+        <input id="pin" class="mono" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="go" placeholder="${t`Spiel-PIN`}" value="${esc(form.pin)}" ${invalid('pin')}>${problem('pin')}
+        <button class="go wide">${t`Los geht’s`}</button>
+        <p class="soft">${t`Die PIN steht auf dem großen Bildschirm.`}</p>
       </form>
       <section class="card">
-        <h2>Neues Spiel</h2>
-        <p class="soft">Öffne das hier am Fernseher oder Laptop. Alle anderen spielen mit dem Handy mit.</p>
-        <a class="go wide sun" href="./host.html?neu">Neues Spiel starten</a>
-        ${open?.pin ? `<a class="second" href="./host.html">Zurück zu Spiel ${esc(open.pin)}</a>` : ''}
+        <h2>${t`Neues Spiel`}</h2>
+        <p class="soft">${t`Öffne das hier am Fernseher oder Laptop. Alle anderen spielen mit dem Handy mit.`}</p>
+        <a class="go wide sun" href="./host.html?neu">${t`Neues Spiel starten`}</a>
+        ${open?.pin ? `<a class="second" href="./host.html">${t`Zurück zu Spiel ${esc(open.pin)}`}</a>` : ''}
       </section>
     </div>`;
 }
 function viewJoin() {
   return `<form id="join" novalidate>${pass(`
       <h1>${logoSvg()}</h1>
-      <p class="soft">Schätz die Zahl. Wer am nächsten dran ist, fliegt am höchsten.</p>`, `
+      <p class="soft">${t`Schätz die Zahl. Wer am nächsten dran ist, fliegt am höchsten.`}</p>`, `
       ${form.note ? `<p class="note">${esc(form.note)}</p>` : ''}
       <p class="known">PIN <span class="mono">${esc(form.pin)}</span></p>
-      <label for="name">Dein Name</label>
+      <label for="name">${t`Dein Name`}</label>
       <input id="name" maxlength="14" autocomplete="nickname" autocapitalize="words" spellcheck="false" enterkeyhint="go" value="${esc(form.name)}" ${invalid('name')}>${problem('name')}
-      <button class="go wide">Weiter</button>`)}
-    <button type="button" class="quiet" data-do="home">Andere PIN eingeben</button></form>`;
+      <button class="go wide">${t`Weiter`}</button>`)}
+    <button type="button" class="quiet" data-do="home">${t`Andere PIN eingeben`}</button></form>`;
 }
 after.viewJoin = () => { if (seenHome) $('#name').focus(); };
 let seenHome = false;
@@ -223,15 +229,19 @@ app.addEventListener('submit', e => {
   if (waitingFor) return;
   if ($('#pin')) {
     form.pin = digits($('#pin').value, 6);
-    if (form.pin.length !== 6) return fail('pin', 'Die PIN hat 6 Ziffern.');
+    if (form.pin.length !== 6) return fail('pin', t`Die PIN hat 6 Ziffern.`);
   } else {
     form.name = $('#name').value.replace(/\s+/g, ' ').trim();
-    if (!form.name) return fail('name', 'Gib noch deinen Namen ein.');
+    if (!form.name) return fail('name', t`Gib noch deinen Namen ein.`);
     store.set('name', form.name);
   }
   waitingFor = 'pin';
-  $('button.go').textContent = 'Prüfe PIN…';
+  $('button.go').textContent = t`Prüfe PIN…`;
   askPin(); // ohne Verbindung holt onOpen das nach
+});
+app.addEventListener('change', async e => {
+  if (!e.target.matches('.lang')) return;
+  store.set('lang', e.target.value); await setLang(e.target.value); form.error = null; screen = ''; render();
 });
 app.addEventListener('input', e => {
   if (e.target.id === 'pin') { const v = digits(e.target.value, 6); if (v !== e.target.value) e.target.value = v; form.pin = v; }
@@ -252,13 +262,13 @@ const DICE = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"
 let tab = 'color';
 const figure = () => editing || avatar;
 function viewBuild() {
-  return `<header class="bar"><button class="link" data-do="back">Zurück</button><button class="link" data-do="dice">${DICE}Zufall</button></header>
-    <h1 class="sr" tabindex="-1">Bau deine Figur</h1>
+  return `<header class="bar"><button class="link" data-do="back">${t`Zurück`}</button><button class="link" data-do="dice">${DICE}${t`Zufall`}</button></header>
+    <h1 class="sr" tabindex="-1">${t`Bau deine Figur`}</h1>
     <div class="preview" id="preview"></div>
-    <div class="card builder"><div class="tabs" role="tablist" aria-label="Was willst du ändern?">${Object.entries(TABS).map(([k, t]) =>
-      `<button role="tab" id="tab-${k}" data-tab="${k}" aria-controls="options">${t}</button>`).join('')}</div>
+    <div class="card builder"><div class="tabs" role="tablist" aria-label="${t`Was willst du ändern?`}">${Object.entries(TABS).map(([k, name]) =>
+      `<button role="tab" id="tab-${k}" data-tab="${k}" aria-controls="options">${t(name)}</button>`).join('')}</div>
       <div class="options" id="options" role="tabpanel"></div></div>
-    <button class="go wide" data-do="fly">${editing ? 'Fertig' : 'Losfliegen'}</button>`;
+    <button class="go wide" data-do="fly">${editing ? t`Fertig` : t`Losfliegen`}</button>`;
 }
 after.viewBuild = () => { drawTab(); drawPreview(); $('h1').focus({ preventScroll: true }); };
 function drawPreview() { $('#preview').innerHTML = `<div class="bob">${planeSvg(figure())}</div>`; }
@@ -274,12 +284,12 @@ function drawTab() {
     if (tab === 'eyes') return headSvg({ ...x, face: 0 }).replace(/viewBox="[^"]*"/, 'viewBox="-21 -17 42 32"');
     return headSvg(x).replace(/viewBox="[^"]*"/, `viewBox="${tab === 'hat' ? '-42 -66 84 100' : '-42 -49 84 86'}"`);
   };
-  const hint = bald ? 'Mit einer Frisur sieht man die Farbe.' : tab === 'eyes' && av.face === 3 ? 'Ohne Sonnenbrille sieht man die Farbe.' : '';
+  const hint = bald ? t`Mit einer Frisur sieht man die Farbe.` : tab === 'eyes' && av.face === 3 ? t`Ohne Sonnenbrille sieht man die Farbe.` : '';
   const box = $('#options'), count = OPTIONS[tab], cols = count > 9 || count === 8 ? 4 : 3;
   box.style.gridTemplate = `${hint ? 'auto ' : ''}repeat(${Math.ceil(count / cols)}, minmax(48px, 1fr)) / repeat(${cols}, 1fr)`;
   box.setAttribute('aria-labelledby', 'tab-' + tab);
   box.innerHTML = (hint ? `<p class="soft">${hint}</p>` : '') + Array.from({ length: count }, (_, n) =>
-    `<button data-opt="${n}" aria-pressed="${av[tab] === n}" aria-label="${NAMES[tab]?.[n] ?? `${TABS[tab]} ${n + 1}`}">${thumb(n)}</button>`).join('');
+    `<button data-opt="${n}" aria-pressed="${av[tab] === n}" aria-label="${NAMES[tab] ? t(NAMES[tab][n]) : `${t(TABS[tab])} ${n + 1}`}">${thumb(n)}</button>`).join('');
   box.scrollTop = 0;
 }
 function finishEdit() {
@@ -306,14 +316,14 @@ const actions = {
     if (editing) { finishEdit(); return render(); }
     if (waitingFor) return;
     store.set('avatar', avatar);
-    waitingFor = 'join'; b.textContent = 'Steige ein…';
+    waitingFor = 'join'; b.textContent = t`Steige ein…`;
     sendJoin();
   },
   edit() { editing = { ...me().av }; render(); },
   leave() { net.send({ t: 'leave' }); dropSession(); },
   // Am Ende nur die Seite verlassen: So bleibt man auf dem Siegertreppchen stehen.
   other() { store.set('session', null); location.href = './'; },
-  out() { if (confirm('Spiel verlassen? Mit PIN und demselben Namen kommst du zurück.')) actions.other(); },
+  out() { if (confirm(t`Spiel verlassen? Mit PIN und demselben Namen kommst du zurück.`)) actions.other(); },
   submit: () => submitGuess(),
 };
 app.addEventListener('click', e => {
@@ -333,17 +343,17 @@ app.addEventListener('click', e => {
 
 // ---------- Lobby ----------
 function viewLobby() {
-  return pass(`<div id="mine" class="mine"></div><h1 id="myname"></h1><p class="soft">Gleich geht’s los. Schau auf den großen Bildschirm.</p>
-      <div class="row"><button class="second" data-do="edit">Figur ändern</button><button class="second" data-do="leave">Verlassen</button></div>`,
+  return pass(`<div id="mine" class="mine"></div><h1 id="myname"></h1><p class="soft">${t`Gleich geht’s los. Schau auf den großen Bildschirm.`}</p>
+      <div class="row"><button class="second" data-do="edit">${t`Figur ändern`}</button><button class="second" data-do="leave">${t`Verlassen`}</button></div>`,
     '<h2 id="crew-title"></h2><ul class="crew" id="crew"></ul>');
 }
-after.viewLobby = () => say('Du bist dabei. Gleich geht’s los.');
+after.viewLobby = () => say(t`Du bist dabei. Gleich geht’s los.`);
 function updateLobby() {
   const p = me(), look = JSON.stringify(p.av), mine = $('#mine');
   if (mine.dataset.look !== look) { mine.dataset.look = look; mine.innerHTML = `<div class="bob">${planeSvg(p.av)}</div>`; }
   $('#myname').textContent = p.name;
   const others = state.players.filter(x => x.id !== p.id);
-  $('#crew-title').textContent = others.length ? `Mit dir ${others.length === 1 ? 'fliegt' : 'fliegen'}` : 'Noch bist du allein hier';
+  $('#crew-title').textContent = others.length ? others.length === 1 ? t`Mit dir fliegt` : t`Mit dir fliegen` : t`Noch bist du allein hier`;
   $('#crew').innerHTML = others.map(x => `<li class="${x.on ? '' : 'off'}">${headSvg(x.av)}<span>${esc(x.name)}</span></li>`).join('');
 }
 
@@ -351,10 +361,10 @@ function updateLobby() {
 function viewIntro() {
   const { q } = state;
   return `${head()}<div class="card center intro"><div class="mine small"><div class="bob">${planeSvg(me().av)}</div></div>
-    ${state.double ? '<p class="tag">Finale: doppelte Höhe</p>' : ''}
-    ${q.q ? `<h1 class="mid">${esc(q.q)}</h1><p class="soft">${q.pick ? 'Gleich kommen vier Antworten. Wer schnell ist, fliegt höher.' : 'Lies schon mal, gleich läuft die Zeit.'}</p>` : `<h1>${esc(q.cat)}</h1>`}</div>`;
+    ${state.double ? `<p class="tag">${t`Finale: doppelte Höhe`}</p>` : ''}
+    ${q.q ? `<h1 class="mid">${esc(q.q)}</h1><p class="soft">${q.pick ? t`Gleich kommen vier Antworten. Wer schnell ist, fliegt höher.` : t`Lies schon mal, gleich läuft die Zeit.`}</p>` : `<h1>${esc(q.cat)}</h1>`}</div>`;
 }
-after.viewIntro = () => say(`Frage ${state.round} von ${state.rounds}.${state.double ? ' Finale: doppelte Höhe.' : ''} ${state.q.q ?? state.q.cat}`);
+after.viewIntro = () => say(`${t`Frage ${state.round} von ${state.rounds}`}. ${state.double ? t`Finale: doppelte Höhe` + '. ' : ''}${state.q.q ?? state.q.cat}`);
 
 const KEYS = ['1', '2', '3', 'del', '4', '5', '6', '7', '8', '9', '000', '0', ','];
 const KEY_LABEL = { del: 'Löschen', ',': 'Komma', '000': 'Drei Nullen' };
@@ -364,9 +374,9 @@ function viewAsk() {
   const { q } = state;
   return `${head('<span id="secs" class="mono"></span>')}<div class="time"><i id="time"></i></div>
     <div class="card ask"><h1 id="q">${esc(q.q)}</h1></div>
-    <div class="card guess"><output id="guess" class="mono" aria-label="Dein Tipp"></output><span>${q.year ? 'Jahreszahl' : esc(q.u)}</span></div>
+    <div class="card guess"><output id="guess" class="mono" aria-label="${t`Dein Tipp`}"></output><span>${q.year ? t`Jahreszahl` : esc(q.u)}</span></div>
     <div class="keys ${q.year ? 'year' : ''}">${KEYS.filter(k => !q.year || (k !== ',' && k !== '000')).map(k =>
-      `<button type="button" data-key="${k}" class="mono k-${k === ',' ? 'comma' : k}" ${KEY_LABEL[k] ? `aria-label="${KEY_LABEL[k]}"` : ''}>${k === 'del' ? BACK : k}</button>`).join('')}</div>
+      `<button type="button" data-key="${k}" class="mono k-${k === ',' ? 'comma' : k}" ${KEY_LABEL[k] ? `aria-label="${t(KEY_LABEL[k])}"` : ''}>${k === 'del' ? BACK : k === ',' ? seps().dec : k}</button>`).join('')}</div>
     <button class="go wide" id="send" data-do="submit"></button>`;
 }
 // Vier Antworten: ein Tipp auf den Knopf zählt sofort.
@@ -379,14 +389,14 @@ function viewPick() {
 }
 after.viewPick = () => {
   fitQuestion(); tick(); clock = setInterval(tick, 100);
-  say(input.failed ? 'Dein Tipp kam nicht an. Tippe noch mal.' : `Die Zeit läuft. ${state.q.q} Vier Antworten zur Wahl.`);
+  say(input.failed ? t`Dein Tipp kam nicht an. Tippe noch mal.` : t`Die Zeit läuft. ${state.q.q} Vier Antworten zur Wahl.`);
 };
 after.viewAsk = () => {
   fitQuestion(); tick();
   clock = setInterval(tick, 100);
   const { q } = state;
-  say(input.failed ? 'Dein Tipp kam nicht an. Schick ihn noch mal ab.'
-    : `Die Zeit läuft. ${q.q} ${q.year ? 'Gesucht ist eine Jahreszahl.' : q.u ? `Antwort in: ${q.u}.` : ''}`);
+  say(input.failed ? t`Dein Tipp kam nicht an. Schick ihn noch mal ab.`
+    : `${t`Die Zeit läuft.`} ${q.q} ${q.year ? t`Gesucht ist eine Jahreszahl.` : q.u ? t`Antwort in: ${q.u}.` : ''}`);
 };
 /** Lange Fragen kleiner setzen, damit alles ohne Scrollen passt. */
 function fitQuestion() {
@@ -412,7 +422,7 @@ function tick() {
 function pretty(raw, year) {
   if (year) return raw;
   const [whole, dec] = raw.split(',');
-  return whole.replace(/\B(?=(\d{3})+$)/g, '.') + (dec === undefined ? '' : ',' + dec);
+  return whole.replace(/\B(?=(\d{3})+$)/g, seps().group) + (dec === undefined ? '' : seps().dec + dec);
 }
 const widthOf = text => text.length - .4 * (text.match(/[.,]/g)?.length ?? 0);
 const guessValue = raw => (/^\d+(,\d*)?$/.test(raw) ? Number(raw.replace(',', '.')) : NaN);
@@ -422,7 +432,7 @@ function showGuess() {
   out.classList.toggle('empty', !text);
   out.style.setProperty('--n', widthOf(text || '0'));
   b.disabled = !text;
-  b.textContent = input.failed ? 'Kam nicht an. Noch mal senden' : 'Tipp abgeben';
+  b.textContent = input.failed ? t`Kam nicht an. Noch mal senden` : t`Tipp abgeben`;
 }
 const canType = () => state?.phase === 'question' && myGuess() == null;
 function type(key) {
@@ -465,50 +475,50 @@ addEventListener('keydown', e => {
 const size = text => `style="--n:${widthOf(text)}"`;
 const figureOf = (n, q) => `<span class="mono number" ${size(num(n, q.year))}>${tight(num(n, q.year))}</span>${q.u ? `<span class="unit">${esc(q.u)}</span>` : ''}`;
 function viewSent() {
-  return `${head()}<div class="card center"><p class="soft">Dein Tipp</p><p>${figureOf(myGuess(), state.q)}</p><h1 class="mid">Warte auf die anderen</h1><p id="done" class="soft"></p></div>`;
+  return `${head()}<div class="card center"><p class="soft">${t`Dein Tipp`}</p><p>${figureOf(myGuess(), state.q)}</p><h1 class="mid">${t`Warte auf die anderen`}</h1><p id="done" class="soft"></p></div>`;
 }
-after.viewSent = () => say('Dein Tipp ist abgegeben. Warte auf die anderen.');
+after.viewSent = () => say(t`Dein Tipp ist abgegeben. Warte auf die anderen.`);
 function updateSent() {
   const done = p => p.answered || p.id === state.me, here = state.players.filter(p => p.on || done(p));
-  $('#done').textContent = `${here.filter(done).length} von ${here.length} fertig`;
+  $('#done').textContent = t`${here.filter(done).length} von ${here.length} fertig`;
 }
 
 // ---------- Auflösung ----------
-function viewLook() { return `${head()}<div class="card center"><div class="mine small"><div class="bob">${planeSvg(me().av)}</div></div><h1>Schau auf den großen Bildschirm</h1></div>`; }
-after.viewLook = () => say('Schau auf den großen Bildschirm.');
+function viewLook() { return `${head()}<div class="card center"><div class="mine small"><div class="bob">${planeSvg(me().av)}</div></div><h1>${t`Schau auf den großen Bildschirm`}</h1></div>`; }
+after.viewLook = () => say(t`Schau auf den großen Bildschirm.`);
 
 const secs = ms => num(Math.round(ms / 100) / 10);
-const place = (n, shared) => `${shared ? 'Geteilter Platz' : 'Platz'} ${n}`;
+const place = (n, shared) => (shared ? t`Geteilter Platz ${n}` : t`Platz ${n}`);
 function viewResult() {
   const { q, results } = state, r = results.find(x => x.id === state.me);
-  const answer = `<p class="soft">Richtig ist</p><p>${figureOf(q.a, q)}</p>`;
+  const answer = `<p class="soft">${t`Richtig ist`}</p><p>${figureOf(q.a, q)}</p>`;
   const info = q.i ? `<p class="info">${esc(q.i)}</p>` : '';
   if (!r) {
-    return `${head()}${pass(answer, `<p><b>Diesmal ohne Tipp von dir.</b> ${state.round < state.rounds ? 'Bei der nächsten Frage fliegst du wieder mit.' : 'Das war die letzte Frage.'}</p>${info}`)}`;
+    return `${head()}${pass(answer, `<p><b>${t`Diesmal ohne Tipp von dir.`}</b> ${state.round < state.rounds ? t`Bei der nächsten Frage fliegst du wieder mit.` : t`Das war die letzte Frage.`}</p>${info}`)}`;
   }
   if (q.o) {
     const ok = r.tier === 'richtig';
-    return `${head()}${pass(`${answer}<p class="own">Dein Tipp: <b>${num(r.guess, q.year)}</b> nach ${secs(r.ms)} Sekunden</p>`, `
-      <div class="verdict"><h1 class="mid">${ok ? 'Richtig!' : 'Leider falsch'}</h1>${ok ? `<p>${r.rank === 1 ? 'Schneller war niemand' : `Platz ${r.rank}`}</p>` : ''}</div>
-      ${ok && r.rank === 1 ? '<p class="tag">Du fliegst gerade über den großen Bildschirm</p>' : ''}
-      <dl>${ok ? `<div><dt>Richtige Antwort</dt><dd class="mono">${tight(`+${metres(r.climb)}`)}</dd></div>${r.slow ? `<div><dt>Abzug für die Zeit</dt><dd class="mono">${tight(`−${metres(r.slow)}`)}</dd></div>` : ''}${state.double ? '<div><dt>Im Finale doppelt</dt><dd class="mono">×2</dd></div>' : ''}` : ''}
-      <div class="sum"><dt>Zusammen</dt><dd class="mono">${tight(`+${metres(r.points)}`)}</dd></div></dl>${info}`)}`;
+    return `${head()}${pass(`${answer}<p class="own">${t`Dein Tipp: ${`<b>${num(r.guess, q.year)}</b>`} nach ${secs(r.ms)} Sekunden`}</p>`, `
+      <div class="verdict"><h1 class="mid">${ok ? t`Richtig!` : t`Leider falsch`}</h1>${ok ? `<p>${r.rank === 1 ? t`Schneller war niemand` : t`Platz ${r.rank}`}</p>` : ''}</div>
+      ${ok && r.rank === 1 ? `<p class="tag">${t`Du fliegst gerade über den großen Bildschirm`}</p>` : ''}
+      <dl>${ok ? `<div><dt>${t`Richtige Antwort`}</dt><dd class="mono">${tight(`+${metres(r.climb)}`)}</dd></div>${r.slow ? `<div><dt>${t`Abzug für die Zeit`}</dt><dd class="mono">${tight(`−${metres(r.slow)}`)}</dd></div>` : ''}${state.double ? `<div><dt>${t`Im Finale doppelt`}</dt><dd class="mono">×2</dd></div>` : ''}` : ''}
+      <div class="sum"><dt>${t`Zusammen`}</dt><dd class="mono">${tight(`+${metres(r.points)}`)}</dd></div></dl>${info}`)}`;
   }
   const line = (label, value) => `<div><dt>${label}</dt><dd class="mono">${tight(value)}</dd></div>`;
   return `${head()}${pass(`${answer}
-      <p class="own">Dein Tipp: <b>${num(r.guess, q.year)}</b>, ${diffText(r, q)}</p>`, `
-      <div class="verdict"><h1 class="mid">${FINISH[r.tier]}</h1><p>${place(r.rank, results.some(x => x !== r && x.rank === r.rank))} von ${results.length}</p></div>
-      ${r.rank === 1 ? '<p class="tag">Du fliegst gerade über den großen Bildschirm</p>' : ''}
-      <dl>${line('Höhe für deinen Tipp', `+${metres(r.climb)}`)}
-      ${r.slow ? line('Abzug für die Zeit', `−${metres(r.slow)}`) : ''}
-      ${r.bonus ? line('Bonus für die Punktlandung', `+${metres(r.bonus)}`) : ''}
-      ${state.double ? line('Im Finale doppelt', '×2') : ''}
-      <div class="sum"><dt>Zusammen</dt><dd class="mono">${tight(`+${metres(r.points)}`)}</dd></div></dl>${info}`)}`;
+      <p class="own">${t`Dein Tipp: ${`<b>${num(r.guess, q.year)}</b>`}, ${diffText(r, q)}`}</p>`, `
+      <div class="verdict"><h1 class="mid">${t(FINISH[r.tier])}</h1><p>${t`${place(r.rank, results.some(x => x !== r && x.rank === r.rank))} von ${results.length}`}</p></div>
+      ${r.rank === 1 ? `<p class="tag">${t`Du fliegst gerade über den großen Bildschirm`}</p>` : ''}
+      <dl>${line(t`Höhe für deinen Tipp`, `+${metres(r.climb)}`)}
+      ${r.slow ? line(t`Abzug für die Zeit`, `−${metres(r.slow)}`) : ''}
+      ${r.bonus ? line(t`Bonus für die Punktlandung`, `+${metres(r.bonus)}`) : ''}
+      ${state.double ? line(t`Im Finale doppelt`, '×2') : ''}
+      <div class="sum"><dt>${t`Zusammen`}</dt><dd class="mono">${tight(`+${metres(r.points)}`)}</dd></div></dl>${info}`)}`;
 }
 after.viewResult = () => {
   const { q, results } = state, r = results.find(x => x.id === state.me);
-  if (q.o) return say(`Richtig ist ${num(q.a, q.year)} ${q.u}. ${!r ? 'Diesmal ohne Tipp von dir.' : r.tier === 'richtig' ? `Du liegst richtig, plus ${num(r.points)} Meter.` : 'Du liegst falsch.'}`);
-  say(`Richtig ist ${num(q.a, q.year)} ${q.u}. ${r ? `Dein Tipp: ${num(r.guess, q.year)}, ${diffText(r, q)}. ${FINISH[r.tier]}, plus ${num(r.points)} Meter.` : 'Diesmal ohne Tipp von dir.'}`);
+  if (q.o) return say(`${t`Richtig ist`} ${num(q.a, q.year)} ${q.u}. ${!r ? t`Diesmal ohne Tipp von dir.` : r.tier === 'richtig' ? t`Du liegst richtig, plus ${num(r.points)} Meter.` : t`Du liegst falsch.`}`);
+  say(`${t`Richtig ist`} ${num(q.a, q.year)} ${q.u}. ${r ? `${t`Dein Tipp: ${num(r.guess, q.year)}, ${diffText(r, q)}`}. ${t(FINISH[r.tier])}, +${metres(r.points)}.` : t`Diesmal ohne Tipp von dir.`}`);
 };
 
 // ---------- Zwischenstand und Ende ----------
@@ -517,27 +527,27 @@ function standing() {
   const above = others.filter(x => x.score > p.score).sort((a, b) => a.score - b.score);
   const below = others.filter(x => x.score < p.score).sort((a, b) => b.score - a.score);
   const shared = others.some(x => x.score === p.score);
-  const gap = above.length ? `Noch <b>${metres(above[0].score - p.score)}</b> bis ${esc(above[0].name)}`
-    : shared ? 'Ganz oben, aber nicht allein'
-    : below.length ? `Du führst mit <b>${metres(p.score - below[0].score)}</b> vor ${esc(below[0].name)}` : '';
+  const gap = above.length ? t`Noch ${`<b>${metres(above[0].score - p.score)}</b>`} bis ${esc(above[0].name)}`
+    : shared ? t`Ganz oben, aber nicht allein`
+    : below.length ? t`Du führst mit ${`<b>${metres(p.score - below[0].score)}</b>`} vor ${esc(below[0].name)}` : '';
   return { p, n: above.length + 1, shared, gap };
 }
 function fill(html) { const box = $('#standing'); if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; } }
-function viewBoard() { return `${head('Zwischenstand')}<div class="card center"><div class="mine small"><div class="bob">${planeSvg(me().av)}</div></div><div id="standing"></div></div>`; }
+function viewBoard() { return `${head(t`Zwischenstand`)}<div class="card center"><div class="mine small"><div class="bob">${planeSvg(me().av)}</div></div><div id="standing"></div></div>`; }
 function updateBoard() {
   const { p, n, shared, gap } = standing();
   fill(`<h1>${place(n, shared)}</h1><p class="mono number" ${size(metres(p.score))}>${tight(metres(p.score))}</p>
-    <p class="soft">+${metres(p.score - p.prev)} mit der letzten Frage</p>${gap ? `<p class="gap">${gap}</p>` : ''}`);
+    <p class="soft">${t`+${metres(p.score - p.prev)} mit der letzten Frage`}</p>${gap ? `<p class="gap">${gap}</p>` : ''}`);
 }
-after.viewBoard = () => { const { p, n, shared } = standing(); say(`${place(n, shared)} mit ${num(p.score)} Metern.`); };
+after.viewBoard = () => { const { p, n, shared } = standing(); say(`${place(n, shared)}, ${metres(p.score)}.`); };
 function viewFinal() {
   return pass(`<div class="mine"><div class="bob">${planeSvg(me().av)}</div></div><div id="standing"></div>`,
-    '<p>Warte auf die nächste Runde. Du bist automatisch wieder dabei.</p><button class="second" data-do="other">Zu einem anderen Spiel</button>', 'center');
+    `<p>${t`Warte auf die nächste Runde. Du bist automatisch wieder dabei.`}</p><button class="second" data-do="other">${t`Zu einem anderen Spiel`}</button>`, 'center');
 }
 function updateFinal() {
   const { p, n, shared } = standing();
-  fill(`<h1>${place(n, shared)} von ${state.players.length}</h1><p class="mono number" ${size(metres(p.score))}>${tight(metres(p.score))}</p><p class="soft">So hoch bist du geflogen, ${esc(p.name)}.</p>`);
+  fill(`<h1>${t`${place(n, shared)} von ${state.players.length}`}</h1><p class="mono number" ${size(metres(p.score))}>${tight(metres(p.score))}</p><p class="soft">${t`So hoch bist du geflogen, ${esc(p.name)}.`}</p>`);
 }
-after.viewFinal = () => { const { p, n, shared } = standing(); say(`Ende. ${place(n, shared)} mit ${num(p.score)} Metern.`); };
+after.viewFinal = () => { const { p, n, shared } = standing(); say(`${t`Ende.`} ${place(n, shared)}, ${metres(p.score)}.`); };
 
 render();

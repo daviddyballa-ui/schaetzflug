@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // Siegerehrung als Film: Ehrenformation, Platz 3 und 2 im Scheinwerferlicht, Dunkelheit, Trommelwirbel,
 // dann bricht der Sieger durch, bekommt die Krone und die anderen fliegen Spalier. Eine Uhr treibt alles an.
 import { planeSvg, PLANES } from './art.js';
@@ -34,9 +35,9 @@ export function playFinale({ root, top, everyone, title, sound, sky }) {
   const finished = new Promise(r => (resolve = r)), rand = (a, b) => a + Math.random() * (b - a);
 
   // Texte im Bild: [von, bis, Überschrift, Unterzeile, Art]
-  const lines = [[.15, acts[0]?.t ?? dark, 'Die Siegerehrung', `${everyone.length} ${everyone.length === 1 ? 'Flugzeug' : 'Flugzeuge'}, ein Pokal`, 'open'],
-    ...acts.map((a, i) => [a.t + .35, a.t + a.d - .15, order[i].name, `${order[i].place}. Platz mit ${order[i].points} m`, 'm' + order[i].place]),
-    [dark + .3, boom - .1, 'Und der Pokal geht an …', '', 'hush'], [boom + .15, 1e9, title, `${champs[0].points} m`, 'gold']];
+  const lines = [[.15, acts[0]?.t ?? dark, tr`Die Siegerehrung`, everyone.length === 1 ? tr`${everyone.length} Flugzeug, ein Pokal` : tr`${everyone.length} Flugzeuge, ein Pokal`, 'open'],
+    ...acts.map((a, i) => [a.t + .35, a.t + a.d - .15, order[i].name, tr`${order[i].place}. Platz mit ${order[i].points} m`, 'm' + order[i].place]),
+    [dark + .3, boom - .1, tr`Und der Pokal geht an …`, '', 'hush'], [boom + .15, 1e9, title, `${champs[0].points} m`, 'gold']];
   function setText(i) {
     text = i; if (i < 0) return; const [, , a, b, cls] = lines[i]; h2.textContent = a; sub.textContent = b; sub.hidden = !b; head.className = 'fi-head ' + cls;
     const big = { open: .17, hush: .075, gold: .135 }[cls] ?? .115; let z = Math.min(H * big, W * .1) / .94;

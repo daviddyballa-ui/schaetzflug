@@ -6,7 +6,8 @@ revoke all on schema schaetzflug from public;
 create table schaetzflug.questions (
   id text primary key, ord int not null, cat text not null, q text not null, a numeric not null check (a >= 0),
   u text not null default '', i text not null default '', year boolean not null default false, active boolean not null default true,
-  img text not null default '', credit text not null default ''
+  img text not null default '', credit text not null default '',
+  de_only boolean not null default false -- nur auf Deutsch sinnvoll (Wortspiele, deutsches Fernsehen)
 );
 create table schaetzflug.rooms (
   pin text primary key, token uuid not null default gen_random_uuid(), club uuid,
@@ -49,14 +50,16 @@ create function schaetzflug.snapshot(r schaetzflug.rooms) returns jsonb language
     'rounds', case when r.phase = 'lobby' then (r.settings->>'rounds')::int else jsonb_array_length(r.list) end,
     'sinceMs', greatest(0, round(extract(epoch from clock_timestamp() - r.since) * 1000)), 'duration', r.duration,
     'double', r.phase <> 'lobby' and r.round = jsonb_array_length(r.list) and r.round > 1,
-    'q', case when r.phase = 'intro' then (r.list->(r.round - 1)) - 'a' - 'i' - 'id' - 'o' || jsonb_build_object('pick', (r.list->(r.round - 1)) ? 'o')
-              when r.phase in ('question', 'board') then (r.list->(r.round - 1)) - 'a' - 'i' - 'id'
-              when r.phase in ('reveal', 'final') then (r.list->(r.round - 1)) - 'id' end,
+    'q', case when r.phase = 'intro' then (r.list->(r.round - 1)) - 'a' - 'i' - 'o' - hide || jsonb_build_object('pick', (r.list->(r.round - 1)) ? 'o')
+              when r.phase in ('question', 'board') then (r.list->(r.round - 1)) - 'a' - 'i' - hide
+              when r.phase in ('reveal', 'final') then (r.list->(r.round - 1)) - hide end,
     'results', case when r.phase = 'reveal' then r.results end,
     'players', coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'av', p.av, 'score', p.score, 'prev', p.prev,
         'on', p.seen_at > clock_timestamp() - interval '20 seconds', 'answered', p.guess is not null) order by p.joined_at, p.id)
       from schaetzflug.players p where p.pin = r.pin), '[]'),
     'settings', r.settings, 'customCount', jsonb_array_length(r.custom), 'wins', case when r.phase = 'lobby' then r.wins else '[]' end)
+  -- In anderen Sprachen holt sich die Seite den Text über die Kennung.
+  from (select case when coalesce(r.settings->>'lang', 'de') = 'de' then 'id' else '' end hide) h
 $$;
 
 create function schaetzflug.wins(c uuid) returns jsonb language sql stable set search_path = '' as $$
@@ -72,6 +75,7 @@ begin
   if s->>'rounds' in ('5', '7', '10', '15', '20') then r.settings := r.settings || jsonb_build_object('rounds', (s->>'rounds')::int); end if;
   if s->>'seconds' in ('20', '30', '45', '60') then r.settings := r.settings || jsonb_build_object('seconds', (s->>'seconds')::int); end if;
   if s->>'mode' in ('guess', 'mix', 'pick') then r.settings := r.settings || jsonb_build_object('mode', s->>'mode'); end if;
+  if s->>'lang' ~ '^[a-z]{2}$' then r.settings := r.settings || jsonb_build_object('lang', s->>'lang'); end if;
   if jsonb_typeof(s->'cats') = 'array' then
     select coalesce(jsonb_agg(c), '[]') into cats from jsonb_array_elements(allc) c where s->'cats' @> jsonb_build_array(c);
     r.settings := r.settings || jsonb_build_object('cats', cats);
@@ -84,7 +88,7 @@ begin
       where n <= 40 and schaetzflug.clean(c->>'q', 200) <> '' and jsonb_typeof(c->'a') = 'number' and (c->>'a')::numeric between 0 and 1e15) y;
   end if;
   -- Ohne Themen und ohne eigene Fragen gäbe es nichts zu spielen.
-  if jsonb_array_length(r.settings->'cats') = 0 and jsonb_array_length(r.custom) = 0 then
+  if jsonb_array_length(r.custom) = 0 and not exists (select 1 from schaetzflug.questions q where q.active and r.settings->'cats' ? q.cat and not (q.de_only and coalesce(r.settings->>'lang', 'de') <> 'de')) then
     r.settings := r.settings || jsonb_build_object('cats', allc);
   end if;
   return r;
@@ -121,17 +125,17 @@ end $$;
 
 -- Eigene Fragen kommen sicher dran, der Rest ist nach Themen gemischt und noch nicht gespielt.
 create function schaetzflug.pick(r schaetzflug.rooms) returns schaetzflug.rooms language plpgsql volatile set search_path = '' as $$
-declare n int := (r.settings->>'rounds')::int; own jsonb; need int; fresh int; rest jsonb; l jsonb; last_id text;
+declare n int := (r.settings->>'rounds')::int; own jsonb; need int; fresh int; foreign_lang boolean := coalesce(r.settings->>'lang', 'de') <> 'de'; rest jsonb; l jsonb; last_id text;
 begin
   select coalesce(jsonb_agg(c), '[]') into own from (select c from jsonb_array_elements(r.custom) c order by random() limit n) t;
   need := n - jsonb_array_length(own);
-  select count(*) into fresh from schaetzflug.questions q where q.active and r.settings->'cats' ? q.cat and q.id <> all (r.seen);
+  select count(*) into fresh from schaetzflug.questions q where q.active and not (foreign_lang and q.de_only) and r.settings->'cats' ? q.cat and q.id <> all (r.seen);
   if fresh < need then
     r.seen := array(select s from unnest(r.seen) s where s not in (select q.id from schaetzflug.questions q where r.settings->'cats' ? q.cat));
   end if;
   select coalesce(jsonb_agg(jsonb_build_object('id', id, 'cat', cat, 'q', q, 'a', a, 'u', u, 'i', i, 'year', year, 'img', img, 'credit', credit)), '[]') into rest from (
     select t.* from (select q.*, row_number() over (partition by q.cat order by random()) rn, random() rnd from schaetzflug.questions q
-      where q.active and r.settings->'cats' ? q.cat and q.id <> all (r.seen)) t order by rn, rnd limit need) x;
+      where q.active and not (foreign_lang and q.de_only) and r.settings->'cats' ? q.cat and q.id <> all (r.seen)) t order by rn, rnd limit need) x;
   l := own || rest;
   -- Das Finale ist nach Möglichkeit keine Jahreszahl, da liegen alle zu dicht beieinander.
   select c->>'id' into last_id from jsonb_array_elements(l) c where not (c->>'year')::boolean order by random() limit 1;
