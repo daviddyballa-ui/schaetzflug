@@ -1,5 +1,6 @@
 // Cutscene: Nahaufnahme, Reißschwenk, Verfolgung, Flug durch den Ring, Heldenbild.
-// Die Verfolgung gibt es in fünf Fassungen: ring (Wolkenflug), dive (Sturzflug), storm (Gewitter), race (Nachbrenner), ram (Rammstoß).
+// Die Verfolgung gibt es in neun Fassungen. Allein: ring (Wolkenflug), dive (Sturzflug), storm (Gewitter).
+// Im Duell wird überholt: storm (Blitzschlag), race (Nachbrenner), ram (Rammstoß), loop (Looping über den Zweiten), turbo (Raketenstart), spiral (Schraube um den Zweiten), stall (Motorpanne).
 // Eine einzige Uhr treibt alles an. So räumt skip() mit einem Handgriff auf, und jeder Moment lässt sich prüfen.
 import { planeSvg, figureSvg, PLANES } from './art.js';
 import { cloudSprite } from './sky.js';
@@ -78,10 +79,12 @@ function signBoards(text, unit, maxW, nh, D) {
 export function playCutscene({ root, heroes, answerText, unit = '', exact, title, subtitle, sound, sky, altitude, kind = 'ring', rival = null, names = [] }) {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, n = clamp(heroes.length, 1, 3), crew = heroes.slice(0, n);
   if (calm || n > 1) rival = null;
-  if (!rival && (kind === 'ram' || kind === 'race')) kind = 'storm';
+  if (!rival && !['ring', 'dive', 'storm'].includes(kind)) kind = 'storm';
   if (kind === 'ring' || kind === 'dive') rival = null;
   // HIT: Flug durch den Ring. FALL: Der Verfolgte wird getroffen und steigt aus.
-  const HIT = { ring: 3.3, dive: 4.2, storm: 6, race: 5.4, ram: 6.6 }[kind], FALL = rival ? { ram: 3.95, storm: 3.7 }[kind] ?? Infinity : Infinity, EJECT = FALL + .62;
+  const HIT = { ring: 3.3, dive: 4.2, storm: 6, race: 5.4, ram: 6.6, loop: 6.2, turbo: 6, spiral: 6, stall: 6 }[kind], FALL = rival ? { ram: 3.95, storm: 3.7 }[kind] ?? Infinity : Infinity, EJECT = FALL + .62;
+  // BANG: Sprechblase im Moment des Überholens [Zeit, Text]
+  const BANG = { ram: [FALL, 'RUMMS!'], turbo: [3.42, 'WUSCH!'], stall: [2.75, 'PUFF!'] }[kind];
   const END = HIT + (exact ? 4.7 : 3.2) + (FALL < 9 ? .3 : 0), all = rival ? [...crew, rival] : crew, cast = rival ? [rival, crew[0]] : crew, m = cast.length, Q = rival ? 1.65 : 1.3;
   const el = (cls, html = '', tag = 'div') => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
   const cb = el('', '', 'canvas'), cf = el('', '', 'canvas'), fleet = el('cs-fleet'), close = el('cs-close'), scrim = el('cs-scrim'), cap = el('cs-cap', '<h2></h2><p></p>'), bars = [el('cs-bar t'), el('cs-bar b')];
@@ -102,7 +105,7 @@ export function playCutscene({ root, heroes, answerText, unit = '', exact, title
     // Titel so groß wie möglich, höchstens zwei Zeilen und nie höher als ein Viertel des Bildes.
     const [h2, p] = cap.children; let s = Math.min(H * .11, W * .075) / .94;
     do { s *= .94; h2.style.fontSize = s + 'px'; p.style.fontSize = Math.max(H * .032, Math.min(s * .46, H * .046)) + 'px'; } while (s > H * .03 && (cap.offsetHeight > H * .27 || h2.offsetHeight > s * 2.4 || h2.scrollWidth > cap.clientWidth));
-    capTop = H * .89 - cap.offsetHeight; if (FALL < 9 && kind === 'ram') boom = boomStar('RUMMS!', H * .3, D);
+    capTop = H * .89 - cap.offsetHeight; if (BANG) boom = boomStar(BANG[1], H * .3, D);
     heroS = Math.min(rival ? 1.62 : [1.3, 1.24, 1.3][n - 1], (capTop - H * .115) / (P * .68)); heroY = (H * .115 + capTop) / 2 + P * heroS * .015;
     for (const p of planes) p.style.width = P * Q + 'px'; // größer angelegt, damit das Heldenbild scharf bleibt
     shots.forEach((e, i) => {
@@ -125,16 +128,27 @@ export function playCutscene({ root, heroes, answerText, unit = '', exact, title
     storm: [[1, .1, .7, 1.25, -10], [1.75, .22, .6, 1.08, -5], [2.35, .27, .7, 1, 10], [2.95, .22, .42, 1, -14], [3.55, .28, .66, 1, 12], [4.3, .25, .5, 1, -6], [5.2, .31, .59, 1, 3]],
     race: [[1, 0, .74, 1.25, -8], [1.75, .28, .7, 1.05, -3], [2.3, .42, .71, 1, 1], [2.9, .32, .7, 1, -1], [3.45, .4, .71, 1, 1], [3.95, .24, .7, 1, -2], [4.5, .5, .62, 1.05, -5], [4.95, .5, .575, 1, 1]],
     ram: [[1, -.4, .62, 1, 0], [2.1, -.3, .62, 1, 0], [2.9, .13, .6, 1, -3], [3.5, .08, .61, 1, -5], [FALL, 'touch', .575, 1.06, 2], [4.3, .37, .55, 1, -6], [4.9, .27, .57, 1, 1], [6, .32, .575, 1, 1]],
+    loop: [[1, 0, .74, 1.25, -8], [1.75, .18, .7, 1.05, -3], [2.5, .15, .71, 1, 1], [2.95, .24, .71, 1, 0], [4.2, .7, .66, 1, 0], [4.8, .52, .58, 1, -2], [5.5, .34, .575, 1, 1]],
+    turbo: [[1, -.4, .6, 1, 0], [2, -.3, .58, .8, 0], [2.6, .1, .58, .8, -2], [3.25, .07, .58, .82, -4], [3.42, .4, .56, 1, -2], [3.65, .86, .52, 1.12, -4], [4.3, .74, .54, 1.04, 0], [5, .44, .58, 1, 2], [5.5, .34, .575, 1, 1]],
+    spiral: [[1, 0, .6, 1.25, -8], [1.75, .15, .54, 1.05, -3], [2.4, .19, .53, 1, 0], [3.3, .46, .53, 1, 0], [4.1, .72, .53, 1, 0], [4.7, .52, .57, 1, 1], [5.4, .34, .575, 1, 1]],
+    stall: [[1, 0, .72, 1.25, -8], [1.75, .2, .7, 1.05, -3], [2.6, .14, .7, 1, 1], [3.3, .3, .64, 1, -5], [4, .6, .52, 1.05, -5], [4.6, .5, .55, 1, 2], [5.3, .34, .575, 1, 1]],
   }[kind];
   const CHASED = {
     race: [[1, .16, .5, 1.25, -8], [1.75, .44, .42, 1.05, -3], [2.3, .34, .41, 1, 1], [2.9, .47, .42, 1, -1], [3.45, .36, .41, 1, 1], [3.95, .5, .42, 1, -1], [4.35, .44, .4, 1, 7], [4.8, .22, .33, 1, -20], [5.3, -.35, .2, 1, -28]],
     storm: [[1, .3, .5, 1.25, -10], [1.75, .6, .42, 1.05, -4], [2.35, .66, .52, 1, 8], [2.95, .6, .34, 1, -10], [FALL, .64, .48, 1, 6]],
     ram: [[1, .12, .68, 1.25, -10], [1.75, .52, .59, 1.06, -4], [2.4, .62, .56, 1, 2], [3.2, .58, .58, 1, -1], [FALL, .6, .565, 1, 1]],
+    loop: [[1, .18, .56, 1.25, -10], [1.75, .54, .53, 1.05, -4], [2.4, .5, .55, 1, 1], [3.1, .53, .55, 1, -1], [3.7, .47, .57, 1, 1], [4.2, .36, .58, 1, 5], [4.7, .14, .54, 1, -8], [5.3, -.36, .44, 1, -14]],
+    turbo: [[1, .16, .6, 1.25, -10], [1.75, .56, .55, 1.05, -4], [2.5, .52, .57, 1, 1], [3.1, .55, .56, 1, -1], [3.42, .55, .56, 1, 0], [3.8, .44, .34, 1, -230], [4.3, .3, .36, .95, -520], [4.8, .14, .5, .95, -700], [5.4, -.36, .56, .95, -726]],
+    spiral: [[1, .2, .58, 1.25, -10], [1.75, .52, .54, 1.05, -4], [2.4, .5, .54, 1, 1], [3.2, .52, .53, 1, -1], [4, .46, .54, 1, 1], [4.5, .3, .56, 1, 8], [5.2, -.36, .5, 1, -14]],
+    stall: [[1, .18, .54, 1.25, -10], [1.75, .56, .44, 1.05, -4], [2.75, .6, .43, 1, 0], [3.1, .56, .39, 1, -16], [3.6, .47, .42, 1, 10], [4.1, .36, .5, 1, -6], [4.7, .18, .74, 1, 26], [5.4, -.12, 1.45, 1, 40]],
   }[kind];
+  const turn = s => TAU * 2 * smooth(2.3, 4.3, s); // Schraube: zweimal um den Zweiten herum
   function rivalPose(s) {
     let [x, y, k, rot] = track(CHASED, s); const q = s - FALL;
     if (q > 0) { const hard = kind === 'ram'; x += hard ? .17 * out(0, .9, q) - .12 * smooth(.8, 2, q) : -.1 * q; y += hard ? -.42 * q + .5 * q * q : .03 * q + .34 * q * q; rot += hard ? 640 * q : 34 * smooth(0, 1.2, q) + Math.sin(q * 26) * 7; k *= 1 - .12 * smooth(0, 1.5, q); }
     else if (kind === 'race' && s > 4) rot += Math.sin(s * 24) * 9 * smooth(4, 4.4, s);
+    else if (kind === 'loop' || kind === 'spiral') rot += Math.sin(s * 22) * 9 * smooth(3.9, 4.2, s); // durchgeschüttelt vom Überholen
+    else if (kind === 'stall') rot += Math.sin(s * 30) * 5 * smooth(2.75, 2.9, s) * (1 - smooth(3.9, 4.3, s));
     return [x * W, y * H + Math.sin(s * 3.4) * H * .006, k, rot + (q > 0 ? 0 : Math.sin(s * 2.6) * 1.4)];
   }
   function pose(i, s) {
@@ -142,6 +156,9 @@ export function playCutscene({ root, heroes, answerText, unit = '', exact, title
     const near = APPROACH.map(k => (k[1] === 'touch' ? [k[0], .6 - .9 * P / W, ...k.slice(2)] : k)), wide = [...near, [HIT, .62, .57, .97, 0], [HIT + .2, .73, .565, .97, -2]];
     let [x, y, k, rot] = track(exact ? wide : [...wide.slice(0, -1), [HIT + .3, .77, .54, 1, -9], [LAND, .5, heroY / H, heroS, -4], [END, .5, heroY / H, heroS * 1.04, 0]], s);
     x *= W; y *= H;
+    if (kind === 'loop') { const a = TAU * smooth(2.95, 4.15, s), R = H * .235; x += Math.sin(a) * R * 1.25; y -= (1 - Math.cos(a)) * R; rot -= a * 180 / Math.PI; }
+    if (kind === 'spiral') { const a = turn(s), on = smooth(2.3, 2.7, s) * (1 - smooth(3.9, 4.3, s)); y -= Math.sin(a) * H * .24 * on; k *= 1 + .2 * Math.cos(a) * on; rot -= Math.cos(a) * 16 * on; }
+    if (kind === 'turbo') { const q = smooth(2.5, 3.2, s) * (1 - smooth(3.24, 3.3, s)); x += Math.sin(s * 71) * W * .003 * q; y += Math.sin(s * 57) * H * .005 * q; } // zittert vor dem Start
     if (exact && s > LOOP) { // Looping: Der Winkel läuft einmal herum, oben etwas weiter weg
       const a = smooth(LOOP - .35, LAND - .25, s) * TAU, R = H * .16, m = smooth(LOOP + .55, LAND + .1, s);
       x = lerp(W * .73, W * .5, m) + Math.sin(a) * R * 1.25; y = lerp(lerp(H * .565, H * .61, smooth(LOOP, LOOP + .4, s)), heroY, m) - (1 - Math.cos(a)) * R; k = lerp(.97, heroS, m) * (1 - .1 * (1 - Math.cos(a))); rot = -a * 180 / Math.PI - 2 - 2 * m;
@@ -159,7 +176,7 @@ export function playCutscene({ root, heroes, answerText, unit = '', exact, title
   const rain = kind === 'storm' && !calm ? Array.from({ length: 90 }, () => [Math.random() * 1.3, Math.random(), rand(.05, .13), rand(.8, 1.3)]) : [];
   // Blitze [Zeit, x, Ziel]: Der letzte trifft den Verfolgten, falls einer da ist.
   const bolts = kind === 'storm' ? [[2.2, .8, .9], [2.95, .42, .9], [3.7, .64, rival ? .44 : .9]].map(([t, x, y]) => ({ t, y, pts: Array.from({ length: 13 }, (_, i) => x + (i && i < 12 ? rand(-.035, .035) : 0) + (1 - i / 12) * .05) })) : [];
-  const cues = [...bolts.map(b => [b.t, () => sound?.thunder()]), ...(kind === 'race' ? [[3.95, () => sound?.boost()]] : []), ...(kind === 'ram' ? [[3.5, () => sound?.boost()], [FALL, () => sound?.crash()]] : []), ...(FALL < 9 ? [[EJECT, () => sound?.pop()]] : [])];
+  const cues = [...bolts.map(b => [b.t, () => sound?.thunder()]), ...(kind === 'race' ? [[3.95, () => sound?.boost()]] : []), ...(kind === 'ram' ? [[3.5, () => sound?.boost()], [FALL, () => sound?.crash()]] : []), ...({ loop: [[2.9, () => sound?.boost()]], turbo: [[3.25, () => sound?.boost()], [3.42, () => sound?.crash()]], spiral: [[2.4, () => sound?.boost()]], stall: [[2.75, () => sound?.pop()], [3.15, () => sound?.pop()], [3.5, () => sound?.pop()], [3.7, () => sound?.boost()]] }[kind] ?? []), ...(FALL < 9 ? [[EJECT, () => sound?.pop()]] : [])];
   const gusts = Array.from({ length: 34 }, () => ({ x: Math.random() * 1.4, y: Math.random(), l: rand(.12, .5), v: rand(2, 5), a: rand(.15, .5) }));
 
   const put = (g, img, x, y, w, h = w, a = 1) => { if (a <= .004) return; g.globalAlpha = Math.min(1, a); g.drawImage(img, x - w / 2, y - h / 2, w, h); };
@@ -177,7 +194,7 @@ export function playCutscene({ root, heroes, answerText, unit = '', exact, title
     if ((s > HIT - .08 && s < HIT + .09) || (s > FALL - .03 && s < FALL + .1)) dt *= .3; // Zeitlupe im Moment des Treffers
     s += dt;
     while (cues.length && s >= cues[0][0]) cues.shift()[1]();
-    const hitAge = s - HIT, hurt = s - FALL, shake = ((hurt > 0 ? .024 * Math.exp(-hurt * 4) : 0) + smooth(1.3, 1.7, s) * (1 - smooth(HIT, HIT + .4, s)) * .0035 + (hitAge > 0 ? .016 * Math.exp(-hitAge * 5) : 0)) * H, whip = 1 - out(1.02, 1.62, s);
+    const hitAge = s - HIT, hurt = s - FALL, bang = BANG ? s - BANG[0] : -1, shake = ((hurt > 0 ? .024 * Math.exp(-hurt * 4) : kind === 'turbo' && bang > 0 ? .026 * Math.exp(-bang * 4) : 0) + smooth(1.3, 1.7, s) * (1 - smooth(HIT, HIT + .4, s)) * .0035 + (hitAge > 0 ? .016 * Math.exp(-hitAge * 5) : 0)) * H, whip = 1 - out(1.02, 1.62, s);
     const zoom = 1 + .05 * smooth(-.1, .06, hitAge) * (1 - smooth(.15, .7, hitAge)), camX = (Math.sin(s * 41) + Math.sin(s * 67) * .6) * shake + whip * W * 1.15, camY = Math.cos(s * 37) * shake;
     const cx = hx * (1 - zoom) + camX, cy = hy * (1 - zoom) + camY, flat = () => F.setTransform(D, 0, 0, D, 0, 0), world = g => g.setTransform(D * zoom, 0, 0, D * zoom, D * cx, D * cy);
     B.setTransform(1, 0, 0, 1, 0, 0); F.setTransform(1, 0, 0, 1, 0, 0); B.clearRect(0, 0, cb.width, cb.height); F.clearRect(0, 0, cf.width, cf.height); world(B);
@@ -223,9 +240,10 @@ export function playCutscene({ root, heroes, answerText, unit = '', exact, title
     // Kondensstreifen: Jeder Punkt bleibt in der Luft stehen, die Kamera fliegt weiter. So folgt das Band der echten Bahn.
     const air = lerp(lerp(.62, .1, smooth(HIT, HIT + .3, s)), exact ? .2 : .42, smooth(LAND - .5, LAND + .4, s)), life = exact && s > HIT ? 2 : 1.15, fat = exact && s > HIT ? 1.5 : 1;
     all.forEach((_, i) => {
-      const [x, y, k, rot] = pose(i, s), hot = i >= n && hurt > 0, roll = kind === 'dive' ? Math.cos(TAU * smooth(1.95 + i * .08, 2.75 + i * .08, s)) : 1, T = trails[i], a = rot * Math.PI / 180, w = P * k;
+      const [x, y, k, rot] = pose(i, s), hot = i >= n && (hurt > 0 || (kind === 'stall' && s > 2.75 && (s > 3.6 || Math.sin(s * 19) > -.2))), roll = kind === 'dive' ? Math.cos(TAU * smooth(1.95 + i * .08, 2.75 + i * .08, s)) : kind === 'spiral' && i < n ? Math.cos(turn(s)) : 1, T = trails[i], a = rot * Math.PI / 180, w = P * k;
       planes[i].style.transform = `translate(${x - P * Q / 2}px,${y - P * Q * .3125}px) rotate(${rot}deg) scale(${k / Q},${k / Q * (Math.abs(roll) < .08 ? .08 : roll)})`;
-      if (i >= n) { planes[i].style.visibility = y > H * 1.4 || x < -W * .3 ? 'hidden' : ''; planes[i].style.filter = hot ? `brightness(${kind === 'storm' ? .32 : .62})` : ''; }
+      if (kind === 'spiral' && i < n) planes[i].style.zIndex = Math.cos(turn(s)) >= 0 ? 1 : 0; // mal vor, mal hinter dem Zweiten
+      if (i >= n) { planes[i].style.visibility = y > H * 1.4 || x < -W * .3 ? 'hidden' : ''; planes[i].style.filter = hurt > 0 ? `brightness(${kind === 'storm' ? .32 : .62})` : ''; }
       for (const p of T) { p.x -= air * W * dt; p.t += dt; }
       while (T.length && T[0].t > life) T.shift();
       const px = x + (-Math.cos(a) * .44 - Math.sin(a) * .06) * w, py = y + (-Math.sin(a) * .44 + Math.cos(a) * .06) * w, l = T.at(-1);
@@ -235,12 +253,12 @@ export function playCutscene({ root, heroes, answerText, unit = '', exact, title
       for (const p of T) { const q = p.t / life; put(B, p.hot ? soot : smoke, p.x, p.y - q * H * (p.hot ? .05 : .004), p.w * (.07 + q * (p.hot ? .3 : .17)) * fat, undefined, (1 - q) * (p.hot ? .75 : .28)); }
       for (const p of T) { const q = p.t / life; p.hot ? q < .35 && put(B, fire, p.x, p.y, p.w * .16 * (1 - q), undefined, (.35 - q) * 2) : put(B, tint[i], p.x, p.y, p.w * (.055 + q * .07) * fat, undefined, (1 - q) ** 1.4 * .42); }
       // Nachbrenner
-      const jet = i ? 0 : kind === 'race' ? smooth(3.9, 4.05, s) * (1 - smooth(5.1, 5.5, s)) : kind === 'ram' ? smooth(3.45, 3.6, s) * (1 - smooth(4, 4.3, s)) : 0;
-      if (jet) { B.globalCompositeOperation = 'lighter'; for (let j = 0; j < 9; j++) { const z = j / 8, f = w * (.02 + z * .5) * (.8 + .4 * Math.random()); put(B, j < 3 ? white : j < 6 ? warm : fire, px - Math.cos(a) * f, py - Math.sin(a) * f, w * (.2 - z * .1), undefined, jet * (1 - z * .75)); } B.globalCompositeOperation = 'source-over'; }
+      const jet = i ? 0 : kind === 'race' ? smooth(3.9, 4.05, s) * (1 - smooth(5.1, 5.5, s)) : kind === 'ram' ? smooth(3.45, 3.6, s) * (1 - smooth(4, 4.3, s)) : kind === 'loop' ? smooth(2.8, 3, s) * (1 - smooth(3.9, 4.3, s)) : kind === 'turbo' ? smooth(2.5, 3.2, s) * (1 + smooth(3.2, 3.3, s)) * (1 - smooth(3.9, 4.4, s)) : kind === 'spiral' ? .8 * smooth(2.3, 2.5, s) * (1 - smooth(4, 4.4, s)) : kind === 'stall' ? smooth(3.4, 3.6, s) * (1 - smooth(4.1, 4.5, s)) : 0;
+      if (jet) { B.globalCompositeOperation = 'lighter'; for (let j = 0; j < 9; j++) { const z = j / 8, f = w * (.02 + z * .5 * Math.max(1, jet)) * (.8 + .4 * Math.random()); put(B, j < 3 ? white : j < 6 ? warm : fire, px - Math.cos(a) * f, py - Math.sin(a) * f, w * (.2 - z * .1), undefined, jet * (1 - z * .75)); } B.globalCompositeOperation = 'source-over'; }
     });
 
     // Ring: kommt aus der Ferne, bleibt lesbar stehen, zieht nach dem Durchflug an der Kamera vorbei
-    const RC = HIT - ({ storm: 1.65, ram: 1.7 }[kind] ?? 2.15), late = kind !== 'ring', come = out(RC, RC + .8, s), leave = clamp((s - HIT - .28) / .75) ** 2, k = lerp(.16, 1, come) * (1 + .03 * smooth(1.95, HIT, s)) * (1 + leave * .5), qx = lerp(W * (late ? 1.3 : .93), hx, come) - leave * W * 1.45, qy = lerp(H * .42, hy, come);
+    const RC = HIT - ({ ring: 2.15, dive: 2.15, race: 2.15, ram: 1.7 }[kind] ?? 1.65), late = kind !== 'ring', come = out(RC, RC + .8, s), leave = clamp((s - HIT - .28) / .75) ** 2, k = lerp(.16, 1, come) * (1 + .03 * smooth(1.95, HIT, s)) * (1 + leave * .5), qx = lerp(W * (late ? 1.3 : .93), hx, come) - leave * W * 1.45, qy = lerp(H * .42, hy, come);
     if (leave < 1 && s > RC) {
       drawRing(B, 0, qx, qy, k, s); drawRing(F, 1, qx, qy, k, s);
       // Das Schild hängt am Ring, rutscht aber nie unter den oberen Balken.
@@ -254,7 +272,16 @@ export function playCutscene({ root, heroes, answerText, unit = '', exact, title
       const [ex, ey] = track(CHASED, FALL), bx = ex * W - (kind === 'ram' ? P * .45 : 0), by = ey * H, f = Math.exp(-hurt * 7);
       F.globalCompositeOperation = 'lighter'; put(F, fire, bx, by, H * (.5 + hurt), undefined, f * .9); put(F, white, bx, by, H * .5, undefined, f * f); F.globalCompositeOperation = 'source-over';
       for (let i = 0; i < 9; i++) { const a = i / 9 * TAU + .4, d = out(0, 1.1, hurt) * H * (.12 + (i % 3) * .06), q = hurt / 1.1; if (q < 1) put(F, i % 2 ? smoke : soot, bx + Math.cos(a) * d - hurt * W * .2, by + Math.sin(a) * d * .8, H * (.1 + q * .16), undefined, (1 - q) * .55); }
-      if (boom && hurt < .95) { const z = Math.max(0, back(0, .22, hurt)) * (1 + hurt * .12); put(F, boom, bx + P * .1, by - H * .2, boom.width / D * z, boom.height / D * z, 1 - smooth(.7, .95, hurt)); }
+    }
+    if (boom && bang > 0 && bang < .95) {
+      const [ex, ey] = track(CHASED, BANG[0]), bx = ex * W - (kind === 'ram' ? P * .35 : 0), by = ey * H;
+      if (kind === 'turbo') { // Druckwelle beim Durchstarten
+        F.globalCompositeOperation = 'lighter'; put(F, white, bx, by, H * .7, undefined, Math.exp(-bang * 7));
+        for (const d of [0, .1]) { const q = clamp((bang - d) / .6), e = out(0, 1, q) * H * .5; if (q > 0 && q < 1) { F.globalAlpha = (1 - q) ** 1.4; F.strokeStyle = '#dfe9ff'; F.lineWidth = H * .018 * (1 - q * .7); F.beginPath(); F.ellipse(bx, by, e * .45, e, 0, 0, TAU); F.stroke(); } }
+        F.globalCompositeOperation = 'source-over'; F.globalAlpha = 1;
+      }
+      if (kind === 'stall') for (let i = 0; i < 7; i++) { const a = i / 7 * TAU, d = out(0, .9, bang) * H * .13; put(F, i % 2 ? smoke : soot, bx - P * .5 + Math.cos(a) * d - bang * W * .12, by + Math.sin(a) * d * .8, H * (.08 + bang * .14), undefined, (1 - bang / .95) * .7); }
+      const stall = kind === 'stall', z = Math.max(0, back(0, .22, bang)) * (1 + bang * .12) * (stall ? .72 : 1); put(F, boom, stall ? bx - P * .72 - bang * W * .1 : bx, by - H * (stall ? .06 : .2), boom.width / D * z, boom.height / D * z, 1 - smooth(.7, .95, bang));
     }
     if (chute) {
       const q = s - EJECT, on = q > 0 && s < HIT + 1; chute.hidden = !on;

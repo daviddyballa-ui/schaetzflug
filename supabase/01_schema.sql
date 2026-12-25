@@ -49,7 +49,8 @@ create function schaetzflug.snapshot(r schaetzflug.rooms) returns jsonb language
     'rounds', case when r.phase = 'lobby' then (r.settings->>'rounds')::int else jsonb_array_length(r.list) end,
     'sinceMs', greatest(0, round(extract(epoch from clock_timestamp() - r.since) * 1000)), 'duration', r.duration,
     'double', r.phase <> 'lobby' and r.round = jsonb_array_length(r.list) and r.round > 1,
-    'q', case when r.phase in ('intro', 'question', 'board') then (r.list->(r.round - 1)) - 'a' - 'i' - 'id'
+    'q', case when r.phase = 'intro' then (r.list->(r.round - 1)) - 'a' - 'i' - 'id' - 'o' || jsonb_build_object('pick', (r.list->(r.round - 1)) ? 'o')
+              when r.phase in ('question', 'board') then (r.list->(r.round - 1)) - 'a' - 'i' - 'id'
               when r.phase in ('reveal', 'final') then (r.list->(r.round - 1)) - 'id' end,
     'results', case when r.phase = 'reveal' then r.results end,
     'players', coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'av', p.av, 'score', p.score, 'prev', p.prev,
@@ -70,6 +71,7 @@ begin
   select jsonb_agg(cat order by o) into allc from (select cat, min(ord) o from schaetzflug.questions where active group by cat) t;
   if s->>'rounds' in ('5', '7', '10', '15', '20') then r.settings := r.settings || jsonb_build_object('rounds', (s->>'rounds')::int); end if;
   if s->>'seconds' in ('20', '30', '45', '60') then r.settings := r.settings || jsonb_build_object('seconds', (s->>'seconds')::int); end if;
+  if s->>'mode' in ('guess', 'mix', 'pick') then r.settings := r.settings || jsonb_build_object('mode', s->>'mode'); end if;
   if jsonb_typeof(s->'cats') = 'array' then
     select coalesce(jsonb_agg(c), '[]') into cats from jsonb_array_elements(allc) c where s->'cats' @> jsonb_build_array(c);
     r.settings := r.settings || jsonb_build_object('cats', cats);
@@ -86,6 +88,35 @@ begin
     r.settings := r.settings || jsonb_build_object('cats', allc);
   end if;
   return r;
+end $$;
+
+-- Vier Antworten zum Antippen: die richtige und drei, die ähnlich aussehen. Wie viele darunter liegen, ist Zufall.
+create function schaetzflug.choices(q jsonb) returns jsonb language plpgsql volatile set search_path = '' as $$
+declare a numeric := trim_scale((q->>'a')::numeric); yr boolean := (q->>'year')::boolean; below int := floor(random() * 4); res numeric[]; v numeric; w numeric; dir int; failed int := 0; tries int := 0;
+  now_y int := extract(year from now()); top numeric := case when yr then now_y when q->>'u' ~* '(%|prozent)' and a <= 100 then 100 else 1e15 end; unit numeric; gap numeric;
+begin
+  res := array[a]; gap := least(60, greatest(3, round((now_y - a) * 0.12)));
+  unit := power(10::numeric, -scale(a));
+  if scale(a) = 0 and a > 0 then
+    while mod(a, unit * 10) = 0 loop unit := unit * 10; end loop;
+    if unit >= 10 and a / unit < 10 then unit := unit / 2; end if; -- 300 bekommt Nachbarn wie 200 und 450
+  end if;
+  while cardinality(res) < 4 loop
+    dir := case when below > 0 then -1 else 1 end;
+    if failed <> 0 then dir := failed; end if;
+    v := case when dir < 0 then res[1] else res[cardinality(res)] end;
+    w := case when yr then v + dir * greatest(1, round(gap * (0.6 + random()::numeric)))
+              when scale(a) = 0 and a <= 10 then v + dir * (1 + floor(random() * 1.4)::int)
+              when dir > 0 then round(v * (1.25 + 0.45 * random()::numeric) / unit) * unit
+              else round(v / (1.25 + 0.45 * random()::numeric) / unit) * unit end;
+    if w = v then w := v + dir * unit; end if;
+    if w <= 0 or w > top then
+      failed := -dir; tries := tries + 1; if tries > 9 then top := 1e18; end if; -- geht es in keine Richtung weiter, fällt die Obergrenze
+      continue;
+    end if;
+    if dir < 0 then res := w || res; below := below - 1; else res := res || w; end if;
+  end loop;
+  return (select jsonb_agg(trim_scale(x) order by x) from unnest(res) x);
 end $$;
 
 -- Eigene Fragen kommen sicher dran, der Rest ist nach Themen gemischt und noch nicht gespielt.
@@ -105,6 +136,9 @@ begin
   -- Das Finale ist nach Möglichkeit keine Jahreszahl, da liegen alle zu dicht beieinander.
   select c->>'id' into last_id from jsonb_array_elements(l) c where not (c->>'year')::boolean order by random() limit 1;
   select jsonb_agg(c order by (c->>'id' is not distinct from last_id)::int, random()) into r.list from jsonb_array_elements(l) c;
+  -- Im Mix wechseln sich Schätzen und vier Antworten ab. Das Finale wird immer geschätzt.
+  select jsonb_agg(case when r.settings->>'mode' = 'pick' or (r.settings->>'mode' = 'mix' and (jsonb_array_length(r.list) - o) % 2 = 1)
+    then c || jsonb_build_object('o', schaetzflug.choices(c)) else c end order by o) into r.list from jsonb_array_elements(r.list) with ordinality t(c, o);
   return r;
 end $$;
 
@@ -121,30 +155,44 @@ begin
   return schaetzflug.enter(r, 'intro', greatest(3600, 1800 + 60 * length(q->>'q')));
 end $$;
 
--- Punkte: 1000 m minus Abstand in Prozent (bei Jahreszahlen 10 m je Jahr), minus 3 m je Sekunde, plus Bonus für die besten drei.
+-- Punkte: 1000 m minus Abstand in Prozent (bei Jahreszahlen 10 m je Jahr), minus 3 m je Sekunde, plus Bonus für eine Punktlandung.
 create function schaetzflug.score(q jsonb, answers jsonb, dbl boolean) returns jsonb language sql immutable set search_path = '' as $$
   with a as (
     select x->>'id' id, (x->>'guess')::numeric guess, (x->>'ms')::int ms, (x->>'guess')::numeric - (q->>'a')::numeric diff,
       abs((x->>'guess')::numeric - (q->>'a')::numeric) / case when (q->>'year')::boolean then 100 else greatest((q->>'a')::numeric, 0.000000001) end e
     from jsonb_array_elements(answers) x
   ), b as (
-    select a.*, rank() over (order by e) rank, e < max(e) over () beat,
+    select a.*, rank() over (order by e) rank,
       case when diff = 0 or (not (q->>'year')::boolean and e <= 0.005) then 'exakt' when e <= 0.1 then 'landung' when e <= 0.4 then 'kurs' when e < 1 then 'abseits' else 'verflogen' end tier,
       round(1000 * greatest(0, 1 - e))::int climb
     from a
   ), c as (
     select b.*, least(climb, ms / 1000 * 3) slow,
-      (case when beat then case rank when 1 then 300 when 2 then 150 when 3 then 75 else 0 end else 0 end) + (case when tier = 'exakt' then 200 else 0 end) bonus
+      case when tier = 'exakt' then 200 else 0 end bonus
     from b
   )
   select coalesce(jsonb_agg(jsonb_build_object('id', id, 'guess', guess, 'ms', ms, 'diff', diff, 'tier', tier, 'rank', rank, 'climb', climb, 'slow', slow, 'bonus', bonus,
     'points', (climb - slow + bonus) * case when dbl then 2 else 1 end) order by e, ms), '[]') from c
 $$;
 
+-- Vier Antworten: Nur richtig zählt. 1000 m, davon geht bis zur Hälfte für die Zeit ab.
+create function schaetzflug.score_pick(q jsonb, answers jsonb, ms_max int, dbl boolean) returns jsonb language sql immutable set search_path = '' as $$
+  with a as (
+    select x->>'id' id, (x->>'guess')::numeric guess, (x->>'ms')::int ms, (x->>'guess')::numeric - (q->>'a')::numeric diff, (x->>'guess')::numeric = (q->>'a')::numeric ok from jsonb_array_elements(answers) x
+  ), b as (
+    select a.*, rank() over (order by ok desc, case when ok then ms end) rank from a
+  ), c as (
+    select b.*, case when ok then 1000 else 0 end climb, case when ok then round(500.0 * least(ms, ms_max) / greatest(ms_max, 1))::int else 0 end slow, 0 bonus from b
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'guess', guess, 'ms', ms, 'diff', diff, 'tier', case when ok then 'richtig' else 'falsch' end, 'rank', rank, 'climb', climb, 'slow', slow, 'bonus', bonus,
+    'points', (climb - slow + bonus) * case when dbl then 2 else 1 end) order by rank, ms), '[]') from c
+$$;
+
 create function schaetzflug.reveal(r schaetzflug.rooms) returns schaetzflug.rooms language plpgsql set search_path = '' as $$
+declare q jsonb := r.list->(r.round - 1); dbl boolean := r.round = jsonb_array_length(r.list) and r.round > 1; ans jsonb;
 begin
-  select schaetzflug.score(r.list->(r.round - 1), coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'guess', p.guess, 'ms', p.ms)), '[]'),
-    r.round = jsonb_array_length(r.list) and r.round > 1) into r.results from schaetzflug.players p where p.pin = r.pin and p.guess is not null;
+  select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'guess', p.guess, 'ms', p.ms)), '[]') into ans from schaetzflug.players p where p.pin = r.pin and p.guess is not null;
+  r.results := case when q ? 'o' then schaetzflug.score_pick(q, ans, r.duration, dbl) else schaetzflug.score(q, ans, dbl) end;
   update schaetzflug.players p set score = p.score + (x->>'points')::int from jsonb_array_elements(r.results) x where p.pin = r.pin and p.id = x->>'id';
   return schaetzflug.enter(r, 'reveal', 0);
 end $$;
@@ -153,7 +201,8 @@ end $$;
 create function schaetzflug.settle(r schaetzflug.rooms) returns schaetzflug.rooms language plpgsql set search_path = '' as $$
 begin
   if r.phase = 'intro' and clock_timestamp() >= r.since + r.duration * interval '1 ms' then
-    r := schaetzflug.enter(r, 'question', (r.settings->>'seconds')::int * 1000, r.since + r.duration * interval '1 ms');
+    r := schaetzflug.enter(r, 'question', least((r.settings->>'seconds')::int, case when r.list->(r.round - 1) ? 'o' then 20 else 60 end) * 1000, -- Antippen geht schneller als Schätzen
+      r.since + r.duration * interval '1 ms');
   end if;
   if r.phase = 'question' and (
     -- 0,4 s Luft, damit ein Tipp in letzter Sekunde noch ankommt

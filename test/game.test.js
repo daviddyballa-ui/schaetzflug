@@ -24,15 +24,45 @@ async function setup(names, settings = {}) {
 
 test('Punkte: näher bringt mehr, gleicher Abstand ist gleicher Rang', async () => {
   const r = await score({ a: 9 }, [{ id: 'a', guess: 12, ms: 2000 }, { id: 'b', guess: 9, ms: 5000 }, { id: 'c', guess: 6, ms: 1000 }, { id: 'd', guess: 500, ms: 0 }]);
-  assert.deepEqual(r.map(x => [x.id, x.rank, x.points]), [['b', 1, 1000 - 15 + 300 + 200], ['c', 2, 667 - 3 + 150], ['a', 2, 667 - 6 + 150], ['d', 4, 0]]);
+  assert.deepEqual(r.map(x => [x.id, x.rank, x.points]), [['b', 1, 1000 - 15 + 200], ['c', 2, 667 - 3], ['a', 2, 667 - 6], ['d', 4, 0]]);
 });
-test('Punkte: allein kein Rangbonus, Finale doppelt, Jahre 10 m je Jahr, fast genau zählt als Punktlandung', async () => {
+test('Punkte: kein Rangbonus, Finale doppelt, Jahre 10 m je Jahr, fast genau zählt als Punktlandung', async () => {
   assert.equal((await score({ a: 9 }, [{ id: 'a', guess: 9, ms: 0 }]))[0].points, 1200);
   assert.equal((await score({ a: 9 }, [{ id: 'a', guess: 9, ms: 0 }], true))[0].points, 2400);
   assert.equal((await score({ a: 1900, year: true }, [{ id: 'a', guess: 1950, ms: 0 }]))[0].climb, 500);
   assert.equal((await score({ a: 1900, year: true }, [{ id: 'a', guess: 1901, ms: 0 }]))[0].tier, 'landung');
   assert.equal((await score({ a: 8849 }, [{ id: 'a', guess: 8848, ms: 0 }]))[0].tier, 'exakt');
   assert.equal((await score({ a: 0 }, [{ id: 'a', guess: 1, ms: 0 }]))[0].points, 0);
+});
+test('Vier Antworten: nur richtig zählt, schneller bringt mehr', async () => {
+  const pick = async (ans, dbl = false) => (await q('select schaetzflug.score_pick($1::jsonb,$2::jsonb,20000,$3) r', [JSON.stringify({ a: 4 }), JSON.stringify(ans), dbl]))[0].r;
+  const r = await pick([{ id: 'a', guess: 5, ms: 100 }, { id: 'b', guess: 4, ms: 8000 }, { id: 'c', guess: 4, ms: 2000 }]);
+  assert.deepEqual(r.map(x => [x.id, x.rank, x.tier, x.points]), [['c', 1, 'richtig', 950], ['b', 2, 'richtig', 800], ['a', 3, 'falsch', 0]]);
+  assert.equal((await pick([{ id: 'a', guess: 4, ms: 0 }], true))[0].points, 2000);
+});
+test('Vier Antworten: immer vier verschiedene, die richtige dabei, an wechselnder Stelle', async () => {
+  const cases = [...questions, { a: 0, u: 'x' }, { a: 1, u: 'x' }, { a: 100, u: 'Prozent' }, { a: 97, u: '%' }, { a: 2025, year: true }, { a: 3, year: true }, { a: 0.001, u: 'g' }, { a: 1e15, u: 'x' }].map(x => ({ a: x.a, u: x.u ?? '', year: !!x.year }));
+  const rows = await q('select x q, schaetzflug.choices(x) o from jsonb_array_elements($1::jsonb) x', [JSON.stringify(cases)]), spot = [0, 0, 0, 0];
+  for (const { q: x, o } of rows) {
+    assert.equal(new Set(o).size, 4, JSON.stringify([x, o])); assert.ok(o.includes(x.a), JSON.stringify([x, o]));
+    assert.ok(o.every((v, i) => !i || v > o[i - 1])); if (x.year) assert.ok(o.at(-1) <= 2026); spot[o.indexOf(x.a)]++;
+  }
+  assert.ok(Math.min(...spot) > rows.length * .1, String(spot));
+});
+test('Mix: Schätzen und vier Antworten wechseln sich ab, das Finale wird geschätzt, die Ansage verrät nichts', async () => {
+  const g = await setup(['Oma', 'Ben'], { rounds: 5, mode: 'mix' }); assert.equal(g.s0.settings.mode, 'mix');
+  let s = await g.next(); const kinds = [];
+  for (let n = 1; n <= 5; n++) {
+    assert.ok(!('o' in s.q)); const pick = s.q.pick; s = await g.toQuestion(); kinds.push(!!s.q.o); assert.equal(pick, !!s.q.o); assert.ok(!('a' in s.q));
+    assert.equal(s.duration, pick ? 20000 : 30000);
+    const a = questions.find(x => x.q === s.q.q).a; await g.ps[0].send('answer', { round: n, guess: a });
+    s = state(await g.ps[1].send('answer', { round: n, guess: pick ? s.q.o.find(x => x !== a) : a * 2 }));
+    assert.equal(s.phase, 'reveal'); if (pick) assert.deepEqual(s.results.map(x => [x.tier, x.points > 0]), [['richtig', true], ['falsch', false]]);
+    if (n < 5) { await g.next(); s = await g.next(); }
+  }
+  assert.deepEqual(kinds, [false, true, false, true, false]);
+  const only = await setup(['A'], { rounds: 5, mode: 'pick' }); await only.next(); assert.ok((await only.toQuestion()).q.o);
+  const old = await setup(['A'], { rounds: 5 }); await old.next(); assert.ok(!(await old.toQuestion()).q.o);
 });
 test('Fragen: vollständig und eindeutig', () => {
   assert.equal(new Set(questions.map(x => x.q)).size, questions.length);
