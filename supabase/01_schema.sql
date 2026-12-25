@@ -171,7 +171,7 @@ create function schaetzflug.err(code text, txt text) returns jsonb language sql 
 -- Ein Aufruf = eine Nachricht {t, pin, token, ...}. Antwort = Liste von Nachrichten.
 create function public.schaetzflug(m jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
-  r schaetzflug.rooms; p schaetzflug.players; t text; tok text; host boolean; clb uuid; v0 bigint; res jsonb := '[]'; st jsonb; nm text; g numeric;
+  r schaetzflug.rooms; p schaetzflug.players; t text; tok text; host boolean; clb uuid; v0 bigint; res jsonb := '[]'; st jsonb; nm text; g numeric; key uuid;
 begin
   if jsonb_typeof(m) is distinct from 'object' or pg_column_size(m) > 60000 then return schaetzflug.err('bad', ''); end if;
   t := m->>'t'; tok := coalesce(m->>'token', '');
@@ -213,11 +213,17 @@ begin
       if m->>'resume' is not null then return schaetzflug.err('gone', ''); end if;
       nm := schaetzflug.clean(m->>'name', 14);
       if nm = '' then return schaetzflug.err('name', 'Gib noch deinen Namen ein.'); end if;
-      if exists (select 1 from schaetzflug.players x where x.pin = r.pin and lower(x.name) = lower(nm)) then return schaetzflug.err('name', '„' || nm || '“ fliegt schon mit. Nimm einen anderen Namen.'); end if;
-      if (select count(*) from schaetzflug.players x where x.pin = r.pin) >= 20 then return schaetzflug.err('pin', 'Das Flugfeld ist voll. Es passen 20 Leute rein.'); end if;
       -- Das Handy bringt seinen Schlüssel mit. Geht die Antwort verloren, erkennt der zweite Versuch die Person wieder.
-      insert into schaetzflug.players (pin, name, av, token) values (r.pin, nm, schaetzflug.avatar(m->'av'),
-        case when tok ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then tok::uuid else gen_random_uuid() end) returning * into p;
+      key := case when tok ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then tok::uuid else gen_random_uuid() end;
+      select * into p from schaetzflug.players x where x.pin = r.pin and lower(x.name) = lower(nm);
+      if found then
+        -- Rausgeflogen und den Schlüssel verloren (privater Tab, anderer Browser): Ist das alte Handy still, gibt es den Platz samt Punkten zurück.
+        if p.seen_at > clock_timestamp() - interval '12 seconds' then return schaetzflug.err('name', '„' || nm || '“ fliegt schon mit. Bist du das? Dann versuch es in ein paar Sekunden noch mal. Sonst nimm einen anderen Namen.'); end if;
+        update schaetzflug.players set token = key, av = schaetzflug.avatar(m->'av'), seen_at = clock_timestamp() where id = p.id returning * into p;
+      else
+        if (select count(*) from schaetzflug.players x where x.pin = r.pin) >= 20 then return schaetzflug.err('pin', 'Das Flugfeld ist voll. Es passen 20 Leute rein.'); end if;
+        insert into schaetzflug.players (pin, name, av, token) values (r.pin, nm, schaetzflug.avatar(m->'av'), key) returning * into p;
+      end if;
       r.v := r.v + 1;
     else
       if p.seen_at < clock_timestamp() - interval '20 seconds' then r.v := r.v + 1; end if;

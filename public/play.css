@@ -54,7 +54,8 @@ form .go { margin-top: 10px; }
 .known .mono { font-size: 1.5rem; margin-left: 6px; }
 .note { background: #e6ecfa; border-radius: 10px; padding: 10px 12px; }
 .quiet { justify-self: center; display: grid; place-items: center; min-height: 48px; padding: 4px 16px; border-radius: 12px; background: #14213d; color: #fff; text-underline-offset: 3px; text-align: center; }
-.net { position: fixed; z-index: 5; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); background: var(--sun); color: var(--ink); font-weight: 700; padding: 6px 16px; border-radius: 10px; white-space: nowrap; }
+.net { position: fixed; z-index: 5; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); background: var(--sun); color: var(--ink); font-weight: 700; padding: 6px 16px; border-radius: 10px; white-space: nowrap; min-height: 44px; box-shadow: 0 4px 16px #050d2466; }
+.net[hidden] { display: none; } .net u { margin-left: .4em; text-underline-offset: .2em; }
 
 /* ---------- Figur ---------- */
 .link { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px; border-radius: 12px; background: #14213d; color: #fff; font-weight: 700; }

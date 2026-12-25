@@ -30,10 +30,15 @@ export function standings(players) {
  * Verbindung zum Spiel. Jede Nachricht ist ein Aufruf der Datenbank-Funktion, Änderungen kommen über Realtime.
  * Fällt Realtime aus, fragt der Client selbst nach. So übersteht das Spiel gesperrte Handys und Funklöcher.
  */
+/** Ältere Handys kennen AbortSignal.timeout nicht. Ohne Grenze hinge dort nach einem Funkloch eine tote Anfrage für immer. */
+function timeout(ms) {
+  if (AbortSignal.timeout) return AbortSignal.timeout(ms);
+  const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal;
+}
 export function connect({ onOpen, onMessage, onStatus }) {
   let me = null, last = null, live = false, fails = 0, chain = Promise.resolve(), poll, due, chan, client;
   async function rpc(m) {
-    const r = await fetch(URL_DB + '/rest/v1/rpc/schaetzflug', { method: 'POST', headers: { apikey: KEY, 'content-type': 'application/json' }, body: JSON.stringify({ m }), signal: AbortSignal.timeout?.(8000) });
+    const r = await fetch(URL_DB + '/rest/v1/rpc/schaetzflug', { method: 'POST', headers: { apikey: KEY, 'content-type': 'application/json' }, body: JSON.stringify({ m }), signal: timeout(5000) });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     if (fails > 1) { onStatus?.(true); }
     fails = 0;
@@ -102,6 +107,7 @@ export function connect({ onOpen, onMessage, onStatus }) {
   queueMicrotask(onOpen);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ask(); });
   addEventListener('online', () => ask());
+  addEventListener('pageshow', e => e.persisted && ask());
   return { send };
 }
 /** Zufälliger Schlüssel. crypto.randomUUID gibt es nur auf sicheren Seiten, das lokale WLAN-Spiel braucht den zweiten Weg. */

@@ -144,3 +144,13 @@ test('Beitritt: geht die Antwort verloren, erkennt der zweite Versuch die Person
   assert.equal(code(await call({ ...m, token: '33333333-3333-4333-8333-333333333333' })), 'name');
   assert.equal((await call({ ...m, name: 'Opa', token: 'quatsch' }))[0].t, 'joined');
 });
+
+test('Rausgeflogen und Schlüssel weg: Mit demselben Namen gibt es den Platz samt Punkten zurück', async () => {
+  const g = await setup(['Oma', 'Ben']), neu = '44444444-4444-4444-8444-444444444444', m = { t: 'join', pin: g.c.pin, name: 'oma', av: {}, token: neu };
+  await q('update schaetzflug.players set score = 777 where id = $1', [g.ps[0].id]);
+  assert.equal(code(await call(m)), 'name'); // das alte Handy ist noch da
+  await q(`update schaetzflug.players set seen_at = clock_timestamp() - interval '13 seconds' where id = $1`, [g.ps[0].id]);
+  const l = await call(m), s = state(l);
+  assert.deepEqual([l[0].id, l[0].token, s.players.length, s.players.find(p => p.id === l[0].id).score], [g.ps[0].id, neu, 2, 777]);
+  assert.equal((await g.ps[0].send('poll'))[0].t, 'kicked');
+});

@@ -55,6 +55,15 @@ const net = connect({
   onMessage(m, sent) { handlers[m.t]?.(m, sent); },
 });
 
+// Hilft das Warten nicht, hilft Neuladen. Vorher prüfen, ob wieder Netz da ist, sonst landet man auf einer Fehlerseite.
+$('#net').onclick = async () => {
+  const b = $('#net'), was = b.innerHTML; b.disabled = true; b.textContent = 'Prüfe das Netz…';
+  const ok = await Promise.race([fetch('./icon.svg?' + Date.now(), { cache: 'no-store' }).then(r => r.ok, () => false), new Promise(r => setTimeout(r, 4000, false))]);
+  if (ok) return location.reload();
+  b.textContent = 'Noch kein Netz. Ist das WLAN an?';
+  setTimeout(() => { b.innerHTML = was; b.disabled = false; }, 2500);
+};
+
 const handlers = {
   joined(m) {
     session = { pin: m.pin, token: m.token };
