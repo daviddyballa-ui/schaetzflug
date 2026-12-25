@@ -4,7 +4,7 @@ import { createSky } from './sky.js';
 import { qrSvg } from './vendor.js';
 import { BASE } from './config.js';
 import { sound } from './sound.js';
-import { playCutscene } from './cine.js';
+import { playCutscene } from './cine.js?v=4';
 import { playFinale } from './finale.js';
 
 const scene = $('#scene'), cine = $('#cine'), sky = createSky($('#sky'));
@@ -20,14 +20,21 @@ const net = connect({
   onStatus(ok) { $('#net').hidden = ok; $('#net').textContent = 'Verbindung weg. Ich versuche es weiter.'; },
   onMessage(m) {
     if (m.t === 'gone') { roomKey = null; store.set('host', null); create(); }
-    if (m.t === 'created') { opening = false; roomKey = { pin: m.pin, token: m.token }; store.set('host', roomKey); cats = m.categories; }
+    if (m.t === 'created') { opening = false; roomKey = { pin: m.pin, token: m.token }; store.set('host', roomKey); cats = m.categories; newTopics(); }
     if (m.t === 'error' && m.text) { $('#net').textContent = m.text; $('#net').hidden = false; }
     if (m.t === 'state') update(m);
   },
 });
 /** Kennung für „Bisher gewonnen“: gilt für diesen Browser. */
 const club = store.get('club') || uuid(); store.set('club', club);
-function create() { net.send({ t: 'create', club, seen: store.get('seen', []), settings: { rounds: 20, ...store.get('settings', {}), custom: own } }); }
+/** Kommt ein Thema neu dazu, ist es gleich an, auch wenn hier noch eine ältere Auswahl gespeichert ist. */
+function newTopics() {
+  const known = store.get('topics', ['Weihnachten', 'Tiere', 'Mensch', 'Welt', 'Weltall', 'Alltag', 'Sport & Technik', 'Geschichte', 'Deutschland', 'Film & Musik']), saved = store.get('settings'), add = cats.filter(c => !known.includes(c));
+  store.set('topics', cats);
+  if (!add.length || !saved?.cats) return;
+  const all = [...new Set([...saved.cats, ...add])]; store.set('settings', { ...saved, cats: all }); net.send({ t: 'settings', settings: { cats: all } });
+}
+function create() { net.send({ t: 'create', club, seen: store.get('seen', []), settings: { rounds: 20, mode: 'mix', ...store.get('settings', {}), custom: own } }); }
 const next = () => { sound.unlock(); net.send({ t: 'next', from: S.phase }); };
 
 // ---------- Rahmen ----------
@@ -104,7 +111,7 @@ const screens = {
       <section class="pass"><div class="head"><h1>Schätzflug</h1><p>QR-Code scannen oder PIN eingeben.</p></div><div class="perf"></div>
         <div class="joinbox"><div class="qr" role="img" aria-label="QR-Code zum Mitspielen"></div><p class="url">${esc(BASE.replace(/^https?:\/\/|\/$/g, ''))}</p><p class="pin mono">${s.pin.slice(0, 3)} ${s.pin.slice(3)}</p></div></section>
       <section class="field"><div class="fhead"><h2 id="count"></h2><p id="wins"></p></div><div class="hangar"></div>
-        <div class="pass setup"><div class="opts"><div><span>Fragen</span><div class="seg" id="sr"></div></div><div><span>Zeit</span><div class="seg" id="st"></div></div></div><button class="go" data-main id="start">Abflug</button><div class="seg topics" id="sc" role="group" aria-label="Themen"></div></div></section></div>`;
+        <div class="pass setup"><div class="opts"><div><span>Fragen</span><div class="seg" id="sr"></div></div><div><span>Zeit</span><div class="seg" id="st"></div></div><div><span>Modus</span><div class="seg" id="sm"></div></div></div><button class="go" data-main id="start">Abflug</button><div class="seg topics" id="sc" role="group" aria-label="Themen"></div></div></section></div>`;
     $('#start').onclick = next;
     qrSvg(`${BASE}?pin=${s.pin}`, { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#14213d', light: '#0000' } }).then(svg => { if ($('.qr')) $('.qr').innerHTML = svg; });
     $('#wins').textContent = s.wins.length ? 'Bisher gewonnen: ' + s.wins.map(w => `${w.name} ${w.n}×`).join(', ') : '';
@@ -112,14 +119,14 @@ const screens = {
   },
   intro(s) {
     sound.music(null); sound.takeoff();
-    scene.innerHTML = `<div class="intro"><p>${s.double ? '<b class="twice">Finale: Diese Frage zählt doppelt</b>' : `Frage ${s.round} von ${s.rounds}`}</p><h2>${esc(s.q.cat)}</h2><p class="iq">${esc(s.q.q)}</p></div>`;
+    scene.innerHTML = `<div class="intro"><p>${s.double ? '<b class="twice">Finale: Diese Frage zählt doppelt</b>' : `Frage ${s.round} von ${s.rounds}`}</p><h2>${esc(s.q.cat)}</h2><p class="iq">${esc(s.q.q)}</p>${s.q.pick ? '<p class="fast">Vier Antworten: Wer schnell richtig tippt, fliegt höher.</p>' : ''}</div>`;
     if (s.q.img) new Image().src = s.q.img; // schon laden, damit es mit der Frage erscheint
   },
   question(s) {
     sound.music('question');
     const end = performance.now() + s.duration - s.sinceMs;
     const pilot = s.players.toSorted((a, b) => b.score - a.score)[0];
-    scene.innerHTML = `<div class="ask"><div class="pass ${s.q.img ? 'pic' : ''}"><div class="txt"><p class="cat">${esc(s.q.cat)}</p><h2>${esc(s.q.q)}</h2><p class="unit">${s.q.year ? 'Gesucht ist eine Jahreszahl.' : s.q.u ? `Antwort in <b>${esc(s.q.u)}</b>` : 'Gesucht ist eine Zahl.'}</p></div>${s.q.img ? `<figure><img class="bg" src="${esc(s.q.img)}" alt=""><img src="${esc(s.q.img)}" alt=""><figcaption><a href="./bilder.html" target="_blank" tabindex="-1">${esc(s.q.credit)}</a></figcaption></figure>` : ''}</div>
+    scene.innerHTML = `<div class="ask"><div class="pass ${s.q.img ? 'pic' : ''}"><div class="txt"><p class="cat">${esc(s.q.cat)}</p><h2>${esc(s.q.q)}</h2><p class="unit">${s.q.o ? '' : s.q.year ? 'Gesucht ist eine Jahreszahl.' : s.q.u ? `Antwort in <b>${esc(s.q.u)}</b>` : 'Gesucht ist eine Zahl.'}</p></div>${s.q.img ? `<figure><img class="bg" src="${esc(s.q.img)}" alt=""><img src="${esc(s.q.img)}" alt=""><figcaption><a href="./bilder.html" target="_blank" tabindex="-1">${esc(s.q.credit)}</a></figcaption></figure>` : ''}</div>${s.q.o ? `<div class="tiles">${s.q.o.map((v, i) => tile(s.q, v, i)).join('')}</div>` : ''}
       <div class="runway"><div class="strip"><i></i>${pilot ? planeSvg(pilot.av) : ''}</div><span class="secs mono"></span></div>
       <div class="crew ${s.players.length > 10 ? 'many' : ''}">${s.players.map(p => `<div class="kid" data-id="${p.id}">${headSvg(p.av)}<span>${esc(p.name)}</span></div>`).join('')}</div>
       <div class="foot"><span id="done"></span><button class="plain" id="now">Jetzt auflösen</button></div></div>`;
@@ -251,12 +258,13 @@ const live = {
     const seg = (id, vals, cur, key, txt) => {
       $(id).replaceChildren(...vals.map(v => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt(v); b.setAttribute('aria-pressed', v === cur); b.onclick = () => set({ [key]: v }); return b; }));
     };
-    const sSig = JSON.stringify([conf.rounds, conf.seconds, conf.cats]) + s.customCount;
+    const sSig = JSON.stringify([conf.rounds, conf.seconds, conf.mode, conf.cats]) + s.customCount;
     if (box.sSig !== sSig) {
       const act = document.activeElement, group = act?.closest('.seg')?.id, spot = group ? [...act.parentNode.children].indexOf(act) : -1;
       box.sSig = sSig;
       seg('#sr', [5, 7, 10, 15, 20], conf.rounds, 'rounds', v => v);
       seg('#st', [20, 30, 45, 60], conf.seconds, 'seconds', v => v + ' s');
+      seg('#sm', ['mix', 'guess', 'pick'], conf.mode ?? 'guess', 'mode', v => ({ mix: 'Mix', guess: 'Schätzen', pick: '4 Antworten' })[v]);
       $('#sc').replaceChildren(...cats.map(c => {
         const b = document.createElement('button'), on = conf.cats.includes(c); b.type = 'button'; b.textContent = c; b.setAttribute('aria-pressed', on);
         b.onclick = () => set({ cats: on ? cur().cats.filter(x => x !== c) : [...cur().cats, c] }); return b;
@@ -289,7 +297,34 @@ function domain(q, res) {
   if (lo < 0) lo = 0;
   return [lo, hi];
 }
+const tile = (q, v, i, extra = '') => `<div class="tile p${i}"><b>${'ABCD'[i]}</b><p style="--n:${Math.max(6, num(v, q.year).length)}"><span>${num(v, q.year)}</span>${q.u ? ` <small>${esc(q.u)}</small>` : ''}</p>${extra}</div>`;
+const secs = ms => num(Math.round(ms / 100) / 10);
+/** Auflösung bei vier Antworten: erst sieht man, wer was gewählt hat, dann leuchtet die richtige auf. */
+async function showPicks(s) {
+  sound.music(null);
+  const q = s.q, byId = new Map(s.players.map(p => [p.id, p])), res = s.results.filter(r => byId.has(r.id)), right = res.filter(r => r.tier === 'richtig');
+  const missing = s.players.filter(p => !res.some(r => r.id === p.id)).map(p => esc(p.name));
+  const chosen = v => `<div class="who">${s.players.map(p => res.find(r => r.id === p.id)).filter(r => r?.guess === v).map(r => `<span>${headSvg(byId.get(r.id).av)}<i>${esc(byId.get(r.id).name)}${r.tier === 'richtig' ? `<em class="wait">${secs(r.ms)} s, +${num(r.points)} m</em>` : ''}</i></span>`).join('')}</div>`;
+  const crowd = Math.max(0, ...q.o.map(v => res.filter(r => r.guess === v).length)); // so viele Köpfe muss eine Kachel fassen
+  scene.innerHTML = `<div class="res"><p class="qline">${esc(q.q)}</p><div class="tiles big ${crowd > 12 ? 'many crowd' : crowd > 6 ? 'many' : ''}">${q.o.map((v, i) => tile(q, v, i, chosen(v))).join('')}</div>
+    <div class="pass sum wait"><div><p>Richtig ist</p><p class="big num">${num(q.a, q.year)}${q.u ? ` <small>${esc(q.u)}</small>` : ''}</p></div><div><p>${esc(q.i)}</p>${missing.length ? `<p class="none">Ohne Tipp: ${missing.join(', ')}</p>` : ''}</div><button class="go wait" data-main>${s.round >= s.rounds ? 'Zur Siegerehrung' : 'Weiter'}</button></div></div>`;
+  const btn = $('[data-main]', scene); btn.onclick = next;
+  const open = () => { $$('.tile', scene).forEach((e, i) => e.classList.add(q.o[i] === q.a ? 'right' : 'wrong')); $$('.tile em', scene).forEach(e => e.classList.remove('wait')); $('.sum').classList.remove('wait'); };
+  const finish = () => { btn.classList.remove('wait'); if (!s.sinceMs || document.activeElement === document.body) btn.focus({ preventScroll: true }); };
+  if (reduced || s.sinceMs > 6000) { open(); return finish(); }
+  busy = true; await sleep(500); sound.drumroll(1200); await sleep(1300);
+  if (!btn.isConnected) return;
+  open(); right.length ? sound.reveal() : sound.nobody();
+  await sleep(2600);
+  if (right.length && btn.isConnected) {
+    const second = right.find(r => r.rank === 2);
+    await cutscene(right.filter(r => r.rank === 1).map(r => ({ ...r, p: byId.get(r.id) })), q, second && byId.get(second.id));
+  }
+  if (!btn.isConnected) return;
+  busy = false; stale ? rebuild() : finish();
+}
 async function showReveal(s) {
+  if (s.q.o) return showPicks(s);
   sound.music(null);
   const q = s.q, byId = new Map(s.players.map(p => [p.id, p]));
   const res = s.results.filter(r => byId.has(r.id));
@@ -360,7 +395,7 @@ function list(names) { return names.length < 2 ? names[0] : names.slice(0, -1).j
 // Jede Runde eine andere Szene. Der Startpunkt hängt an der PIN, damit nicht jedes Spiel gleich beginnt.
 let lastKind = '';
 function sceneKind(duel) {
-  const pool = duel ? ['ram', 'storm', 'race', 'dive', 'ram', 'ring'] : ['storm', 'dive', 'ring'];
+  const pool = duel ? ['ram', 'loop', 'storm', 'turbo', 'race', 'spiral', 'stall'] : ['storm', 'dive', 'ring'];
   let i = (+S.pin + S.round) % pool.length; if (pool[i] === lastKind) i = (i + 1) % pool.length;
   return (lastKind = pool[i]);
 }
@@ -372,8 +407,8 @@ async function cutscene(win, q, second) {
   const show = playCutscene({
     root: cine, heroes: win.slice(0, 3).map(w => w.p.av), kind, rival: rival?.av, names: rival ? [rival.name, win[0].p.name] : [],
     answerText: num(q.a, q.year), unit: q.u || '', exact, sound, sky,
-    title: exact ? `${names} ${many ? 'treffen' : 'trifft'} ${spot ? '' : 'fast '}genau!` : `${names} ${many ? 'sind' : 'ist'} am nächsten dran`,
-    subtitle: spot ? `${withUnit(q.a, q)} ist auf den Punkt richtig` : same ? `Tipp ${num(win[0].guess, q.year)}, das ist ${diffText(win[0], q)}` : `Nur ${num(Math.abs(win[0].diff), q.year)} daneben`,
+    title: q.o ? `${names} ${many ? 'waren' : 'war'} am schnellsten!` : exact ? `${names} ${many ? 'treffen' : 'trifft'} ${spot ? '' : 'fast '}genau!` : `${names} ${many ? 'sind' : 'ist'} am nächsten dran`,
+    subtitle: q.o ? `Richtig nach ${secs(win[0].ms)} Sekunden` : spot ? `${withUnit(q.a, q)} ist auf den Punkt richtig` : same ? `Tipp ${num(win[0].guess, q.year)}, das ist ${diffText(win[0], q)}` : `Nur ${num(Math.abs(win[0].diff), q.year)} daneben`,
     altitude: .12 + .88 * (S.round / S.rounds),
   });
   skipCine = cine.onclick = show.skip;

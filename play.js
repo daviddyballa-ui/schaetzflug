@@ -129,7 +129,7 @@ function pick() {
   if (!state) return { join: ['join', viewJoin], build: ['build', viewBuild], connecting: ['connecting', viewConnecting] }[local];
   const at = `${state.phase}:${state.round}`;
   if (state.phase === 'lobby') return editing ? ['edit', viewBuild] : ['lobby', viewLobby, updateLobby];
-  if (state.phase === 'question') return myGuess() == null ? [at + ':ask', viewAsk, showGuess] : [at + ':sent', viewSent, updateSent];
+  if (state.phase === 'question') return myGuess() == null ? state.q.o ? [at + ':pick', viewPick] : [at + ':ask', viewAsk, showGuess] : [at + ':sent', viewSent, updateSent];
   if (state.phase === 'reveal') {
     const left = REVEAL_WAIT - (Date.now() - since);
     if (left > 0) { revealTimer = setTimeout(render, left + 20); return [at + ':wait', viewLook]; }
@@ -292,6 +292,7 @@ app.addEventListener('click', e => {
   if (!b) return;
   if (b.dataset.do) return actions[b.dataset.do](b);
   if (b.dataset.tab) { tab = b.dataset.tab; return drawTab(); }
+  if (b.dataset.pick) { if (canType()) { input.sent = Number(b.dataset.pick); input.failed = false; sendGuess(); render(); } return; }
   if (b.dataset.opt) {
     figure()[tab] = Number(b.dataset.opt);
     for (const o of $$('[data-opt]')) o.setAttribute('aria-pressed', o === b);
@@ -322,7 +323,7 @@ function viewIntro() {
   const { q } = state;
   return `${head()}<div class="card center intro"><div class="mine small"><div class="bob">${planeSvg(me().av)}</div></div>
     ${state.double ? '<p class="tag">Finale: doppelte Höhe</p>' : ''}
-    ${q.q ? `<h1 class="mid">${esc(q.q)}</h1><p class="soft">Lies schon mal, gleich läuft die Zeit.</p>` : `<h1>${esc(q.cat)}</h1>`}</div>`;
+    ${q.q ? `<h1 class="mid">${esc(q.q)}</h1><p class="soft">${q.pick ? 'Gleich kommen vier Antworten. Wer schnell ist, fliegt höher.' : 'Lies schon mal, gleich läuft die Zeit.'}</p>` : `<h1>${esc(q.cat)}</h1>`}</div>`;
 }
 after.viewIntro = () => say(`Frage ${state.round} von ${state.rounds}.${state.double ? ' Finale: doppelte Höhe.' : ''} ${state.q.q ?? state.q.cat}`);
 
@@ -339,6 +340,18 @@ function viewAsk() {
       `<button type="button" data-key="${k}" class="mono k-${k === ',' ? 'comma' : k}" ${KEY_LABEL[k] ? `aria-label="${KEY_LABEL[k]}"` : ''}>${k === 'del' ? BACK : k}</button>`).join('')}</div>
     <button class="go wide" id="send" data-do="submit"></button>`;
 }
+// Vier Antworten: ein Tipp auf den Knopf zählt sofort.
+function viewPick() {
+  if (input.round !== state.round) input = noInput(state.round);
+  const { q } = state;
+  return `${head('<span id="secs" class="mono"></span>')}<div class="time"><i id="time"></i></div>
+    <div class="card ask"><h1 id="q">${esc(q.q)}</h1></div>
+    <div class="picks">${q.o.map((v, i) => `<button type="button" data-pick="${v}" class="p${i}"><b>${'ABCD'[i]}</b><span class="mono" style="--n:${widthOf(num(v, q.year))}">${tight(num(v, q.year))}</span>${q.u ? `<small>${esc(q.u)}</small>` : ''}</button>`).join('')}</div>`;
+}
+after.viewPick = () => {
+  fitQuestion(); tick(); clock = setInterval(tick, 100);
+  say(input.failed ? 'Dein Tipp kam nicht an. Tippe noch mal.' : `Die Zeit läuft. ${state.q.q} Vier Antworten zur Wahl.`);
+};
 after.viewAsk = () => {
   fitQuestion(); tick();
   clock = setInterval(tick, 100);
@@ -435,6 +448,7 @@ function updateSent() {
 function viewLook() { return `${head()}<div class="card center"><div class="mine small"><div class="bob">${planeSvg(me().av)}</div></div><h1>Schau auf den großen Bildschirm</h1></div>`; }
 after.viewLook = () => say('Schau auf den großen Bildschirm.');
 
+const secs = ms => num(Math.round(ms / 100) / 10);
 const place = (n, shared) => `${shared ? 'Geteilter Platz' : 'Platz'} ${n}`;
 function viewResult() {
   const { q, results } = state, r = results.find(x => x.id === state.me);
@@ -443,6 +457,14 @@ function viewResult() {
   if (!r) {
     return `${head()}${pass(answer, `<p><b>Diesmal ohne Tipp von dir.</b> ${state.round < state.rounds ? 'Bei der nächsten Frage fliegst du wieder mit.' : 'Das war die letzte Frage.'}</p>${info}`)}`;
   }
+  if (q.o) {
+    const ok = r.tier === 'richtig';
+    return `${head()}${pass(`${answer}<p class="own">Dein Tipp: <b>${num(r.guess, q.year)}</b> nach ${secs(r.ms)} Sekunden</p>`, `
+      <div class="verdict"><h1 class="mid">${ok ? 'Richtig!' : 'Leider falsch'}</h1>${ok ? `<p>${r.rank === 1 ? 'Schneller war niemand' : `Platz ${r.rank}`}</p>` : ''}</div>
+      ${ok && r.rank === 1 ? '<p class="tag">Du fliegst gerade über den großen Bildschirm</p>' : ''}
+      <dl>${ok ? `<div><dt>Richtige Antwort</dt><dd class="mono">${tight(`+${metres(r.climb)}`)}</dd></div>${r.slow ? `<div><dt>Abzug für die Zeit</dt><dd class="mono">${tight(`−${metres(r.slow)}`)}</dd></div>` : ''}${state.double ? '<div><dt>Im Finale doppelt</dt><dd class="mono">×2</dd></div>' : ''}` : ''}
+      <div class="sum"><dt>Zusammen</dt><dd class="mono">${tight(`+${metres(r.points)}`)}</dd></div></dl>${info}`)}`;
+  }
   const line = (label, value) => `<div><dt>${label}</dt><dd class="mono">${tight(value)}</dd></div>`;
   return `${head()}${pass(`${answer}
       <p class="own">Dein Tipp: <b>${num(r.guess, q.year)}</b>, ${diffText(r, q)}</p>`, `
@@ -450,12 +472,13 @@ function viewResult() {
       ${r.rank === 1 ? '<p class="tag">Du fliegst gerade über den großen Bildschirm</p>' : ''}
       <dl>${line('Höhe für deinen Tipp', `+${metres(r.climb)}`)}
       ${r.slow ? line('Abzug für die Zeit', `−${metres(r.slow)}`) : ''}
-      ${r.bonus ? line(r.tier === 'exakt' ? 'Bonus für die Punktlandung' : `Bonus für Platz ${r.rank}`, `+${metres(r.bonus)}`) : ''}
+      ${r.bonus ? line('Bonus für die Punktlandung', `+${metres(r.bonus)}`) : ''}
       ${state.double ? line('Im Finale doppelt', '×2') : ''}
       <div class="sum"><dt>Zusammen</dt><dd class="mono">${tight(`+${metres(r.points)}`)}</dd></div></dl>${info}`)}`;
 }
 after.viewResult = () => {
   const { q, results } = state, r = results.find(x => x.id === state.me);
+  if (q.o) return say(`Richtig ist ${num(q.a, q.year)} ${q.u}. ${!r ? 'Diesmal ohne Tipp von dir.' : r.tier === 'richtig' ? `Du liegst richtig, plus ${num(r.points)} Meter.` : 'Du liegst falsch.'}`);
   say(`Richtig ist ${num(q.a, q.year)} ${q.u}. ${r ? `Dein Tipp: ${num(r.guess, q.year)}, ${diffText(r, q)}. ${FINISH[r.tier]}, plus ${num(r.points)} Meter.` : 'Diesmal ohne Tipp von dir.'}`);
 };
 
