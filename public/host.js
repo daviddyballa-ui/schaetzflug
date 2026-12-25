@@ -9,6 +9,7 @@ import { playFinale } from './finale.js';
 
 const scene = $('#scene'), cine = $('#cine'), sky = createSky($('#sky'));
 let S = null, shown = '', opening = false, cats = [], cleanup = [], own = store.get('own', []), roomKey = store.get('host');
+if (new URLSearchParams(location.search).has('neu')) { roomKey = null; history.replaceState(null, '', location.pathname); } // „Neues Spiel starten“ auf der Startseite
 const sleep = ms => new Promise(r => later(r, ms));
 const later = (f, ms) => { const t = setTimeout(f, ms); cleanup.push(() => clearTimeout(t)); return t; };
 const every = (f, ms) => { const t = setInterval(f, ms); cleanup.push(() => clearInterval(t)); };
