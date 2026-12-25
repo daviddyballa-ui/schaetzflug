@@ -1,11 +1,11 @@
 import { $, $$, esc, num, withUnit, diffText, connect, store, reduced, uuid, standings } from './common.js';
 import { headSvg, planeSvg, figureSvg, PLANES } from './art.js';
-import { createSky } from './sky.js';
+import { createSky } from './sky.js?v=2';
 import { logoSvg } from './logo.js?v=2';
 import { qrSvg } from './vendor.js';
 import { BASE } from './config.js';
 import { sound } from './sound.js';
-import { playCutscene } from './cine.js?v=5';
+import { playCutscene } from './cine.js?v=6';
 import { playFinale } from './finale.js';
 import { t, lang, setLang, firstLang, langMenu, localQ, serverText, seps } from './i18n.js';
 
@@ -45,7 +45,13 @@ function newTopics() {
   if (!add.length || !saved?.cats) return;
   const all = [...new Set([...saved.cats, ...add])]; store.set('settings', { ...saved, cats: all }); net.send({ t: 'settings', settings: { cats: all } });
 }
-function create() { net.send({ t: 'create', club, seen: store.get('seen', []), settings: { rounds: 20, mode: 'mix', ...store.get('settings', {}), lang, custom: own } }); }
+/** Weihnachtsfragen sind nur vom 1. bis 26. Dezember vorausgewählt. Einschalten geht in jeder Lobby. */
+const xmas = (d = new Date()) => d.getMonth() === 11 && d.getDate() < 27;
+function create() {
+  const saved = store.get('settings', {});
+  if (saved.cats && !xmas()) saved.cats = saved.cats.filter(c => c !== 'Weihnachten');
+  net.send({ t: 'create', club, seen: store.get('seen', []), settings: { rounds: 20, mode: 'mix', ...saved, lang, custom: own } });
+}
 const next = () => { sound.unlock(); net.send({ t: 'next', from: S.phase }); };
 
 // ---------- Rahmen ----------

@@ -4,7 +4,7 @@ import { t as tr } from './i18n.js';
 // Im Duell wird überholt: storm (Blitzschlag), race (Nachbrenner), ram (Rammstoß), loop (Looping über den Zweiten), turbo (Raketenstart), spiral (Schraube um den Zweiten), stall (Motorpanne).
 // Eine einzige Uhr treibt alles an. So räumt skip() mit einem Handgriff auf, und jeder Moment lässt sich prüfen.
 import { planeSvg, figureSvg, PLANES } from './art.js';
-import { cloudSprite } from './sky.js';
+import { cloudSprite } from './sky.js?v=2';
 
 export const TAU = Math.PI * 2, GOLD = '#ffd23f';
 export const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t;
