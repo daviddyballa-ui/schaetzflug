@@ -29,6 +29,18 @@ create table schaetzflug.games (
   id bigint generated always as identity primary key, club uuid, finished_at timestamptz not null default now(), result jsonb not null
 );
 create index games_club on schaetzflug.games (club);
+-- Alleine spielen: Ein Flug hat sieben feste Fragen, jede Person fliegt ihn für sich. Der Code im Link führt zu denselben Fragen.
+create table schaetzflug.flights (code text primary key, list jsonb not null, created_at timestamptz not null default now());
+create table schaetzflug.runs (
+  id uuid primary key, flight text not null references schaetzflug.flights on delete cascade, name text not null, av jsonb not null,
+  round int not null default 0, since timestamptz not null default clock_timestamp(), answers jsonb not null default '[]', score int not null default 0,
+  created_at timestamptz not null default now(), finished_at timestamptz
+);
+create index runs_flight on schaetzflug.runs (flight);
+create index runs_score on schaetzflug.runs (score) where finished_at is not null;
+create index flights_created on schaetzflug.flights (created_at);
+alter table schaetzflug.flights enable row level security;
+alter table schaetzflug.runs enable row level security;
 alter table schaetzflug.questions enable row level security;
 alter table schaetzflug.rooms enable row level security;
 alter table schaetzflug.players enable row level security;
@@ -221,6 +233,97 @@ end $$;
 create function schaetzflug.err(code text, txt text) returns jsonb language sql immutable set search_path = '' as $$
   select jsonb_build_array(jsonb_build_object('t', 'error', 'code', code, 'text', txt)) $$;
 
+-- Alleine spielen. Der Schlüssel des Laufs (run) kommt vom Gerät, jede Nachricht darf doppelt ankommen.
+create function schaetzflug.mates(c text, mine uuid) returns jsonb language sql stable set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('name', name, 'av', av, 'score', score, 'place', place, 'me', id is not distinct from mine) order by place, finished_at), '[]') from (
+    select *, rank() over (order by score desc) place, row_number() over (order by score desc, finished_at) rn from schaetzflug.runs where flight = c and finished_at is not null) t
+  where rn <= 20 or id = mine
+$$;
+
+create function schaetzflug.solo(m jsonb) returns jsonb language plpgsql set search_path = '' as $$
+declare
+  t text := m->>'t'; f schaetzflug.flights; u schaetzflug.runs; r schaetzflug.rooms; q jsonb; x jsonb; g numeric; n int; c int; dur int; ms int; dbl boolean; nm text; key uuid;
+begin
+  if t = 'soloInfo' then
+    select * into f from schaetzflug.flights where code = m->>'code';
+    if not found then return schaetzflug.err('flight', 'Diesen Flug gibt es nicht mehr. Starte einfach einen neuen.'); end if;
+    return jsonb_build_array(jsonb_build_object('t', 'soloInfo', 'code', f.code, 'top', schaetzflug.mates(f.code, null)));
+  end if;
+  key := (m->>'run')::uuid;
+  if key is null then return schaetzflug.err('bad', ''); end if;
+
+  if t = 'soloStart' then
+    select * into u from schaetzflug.runs where id = key;
+    if not found then
+      nm := schaetzflug.clean(m->>'name', 14);
+      if nm = '' then return schaetzflug.err('name', 'Gib noch deinen Namen ein.'); end if;
+      delete from schaetzflug.flights where created_at < now() - interval '90 days';
+      if m->>'code' is not null then
+        select * into f from schaetzflug.flights where code = m->>'code';
+        if not found then return schaetzflug.err('flight', 'Diesen Flug gibt es nicht mehr. Starte einfach einen neuen.'); end if;
+        if (select count(*) from schaetzflug.runs where flight = f.code) >= 5000 then return schaetzflug.err('busy', 'Gerade starten sehr viele Spiele. Versuch es in ein paar Minuten noch mal.'); end if;
+      else
+        if (select count(*) from schaetzflug.flights where created_at > now() - interval '1 hour') >= 2000 then return schaetzflug.err('busy', 'Gerade starten sehr viele Spiele. Versuch es in ein paar Minuten noch mal.'); end if;
+        -- "en" lässt Fragen weg, die es nur auf Deutsch gibt: So kann jeder denselben Flug in seiner Sprache spielen.
+        r.settings := '{"rounds":7,"seconds":45,"cats":[],"mode":"mix","lang":"en"}'; r.custom := '[]'; r.seen := '{}';
+        r := schaetzflug.apply_settings(r, '{"cats":[]}');
+        if jsonb_typeof(m->'seen') = 'array' then r.seen := array(select left(e, 12) from jsonb_array_elements_text(m->'seen') e limit 2000); end if;
+        r := schaetzflug.pick(r);
+        loop
+          insert into schaetzflug.flights (code, list) values (substr(translate(encode(uuid_send(gen_random_uuid()), 'base64'), '+/=0O1lI', 'abcdefgh'), 1, 8), r.list) on conflict do nothing returning * into f;
+          exit when found;
+        end loop;
+      end if;
+      insert into schaetzflug.runs (id, flight, name, av) values (key, f.code, nm, schaetzflug.avatar(m->'av')) returning * into u;
+    end if;
+    return jsonb_build_array(jsonb_build_object('t', 'soloStart', 'code', u.flight));
+  end if;
+
+  select * into u from schaetzflug.runs where id = key for update;
+  if not found then return schaetzflug.err('flight', 'Diesen Flug gibt es nicht mehr. Starte einfach einen neuen.'); end if;
+  select * into f from schaetzflug.flights where code = u.flight;
+  n := jsonb_array_length(f.list); c := jsonb_array_length(u.answers);
+
+  if t = 'soloTip' and m->>'round' = u.round::text then
+    q := f.list->(u.round - 1); dbl := u.round = n;
+    if c < u.round then
+      dur := case when q ? 'o' then 20000 else 45000 end;
+      ms := least(1e8, extract(epoch from clock_timestamp() - u.since) * 1000)::int;
+      if jsonb_typeof(m->'guess') = 'number' then g := round((m->>'guess')::numeric, 6); end if;
+      if g not between 0 and 1e15 or ms > dur + 4000 then g := null; end if;
+      if g is not null then
+        x := jsonb_build_array(jsonb_build_object('id', 'me', 'guess', g, 'ms', least(dur, greatest(0, ms))));
+        x := (case when q ? 'o' then schaetzflug.score_pick(q, x, dur, dbl) else schaetzflug.score(q, x, dbl) end)->0;
+      end if;
+      u.answers := u.answers || jsonb_build_array(coalesce(x, '{"points":0}')); u.score := u.score + coalesce((x->>'points')::int, 0);
+      if u.round = n then u.finished_at := now(); end if;
+      update schaetzflug.runs set answers = u.answers, score = u.score, finished_at = u.finished_at where id = u.id;
+    end if;
+    return jsonb_build_array(jsonb_build_object('t', 'soloTip', 'round', u.round, 'q', q, 'r', u.answers->(u.round - 1), 'score', u.score));
+  end if;
+
+  if t = 'soloNext' and c < n then
+    if u.round = c then -- Ansage lesen, dann läuft die Zeit
+      u.round := c + 1; q := f.list->c;
+      u.since := clock_timestamp() + greatest(3000, 1500 + 55 * length(q->>'q')) * interval '1 ms';
+      update schaetzflug.runs set round = u.round, since = u.since where id = u.id;
+    end if;
+    q := f.list->(u.round - 1);
+    return jsonb_build_array(jsonb_build_object('t', 'soloNext', 'code', f.code, 'round', u.round, 'rounds', n, 'q', q - 'a' - 'i', 'double', u.round = n, 'score', u.score,
+      'waitMs', greatest(0, round(extract(epoch from u.since - clock_timestamp()) * 1000)), 'sinceMs', greatest(0, round(extract(epoch from clock_timestamp() - u.since) * 1000)),
+      'duration', case when q ? 'o' then 20000 else 45000 end));
+  end if;
+
+  if t in ('soloNext', 'soloBook') and c = n then
+    return jsonb_build_array(jsonb_build_object('t', 'soloBook', 'code', f.code, 'score', u.score, 'name', u.name, 'av', u.av, 'list', f.list, 'answers', u.answers, 'top', schaetzflug.mates(f.code, u.id),
+      -- Verteilung aller Flüge in Stufen von 500 m
+      'all', (select jsonb_build_object('n', count(*), 'below', count(*) filter (where o.score < u.score),
+          'steps', (select jsonb_agg((select count(*) from schaetzflug.runs z where z.finished_at is not null and least(18, z.score / 500) = b) order by b) from generate_series(0, 18) b))
+        from schaetzflug.runs o where o.finished_at is not null and o.id <> u.id)));
+  end if;
+  return schaetzflug.err('bad', '');
+end $$;
+
 -- Ein Aufruf = eine Nachricht {t, pin, token, ...}. Antwort = Liste von Nachrichten.
 create function public.schaetzflug(m jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -229,8 +332,11 @@ begin
   if jsonb_typeof(m) is distinct from 'object' or pg_column_size(m) > 60000 then return schaetzflug.err('bad', ''); end if;
   t := m->>'t'; tok := coalesce(m->>'token', '');
 
+  if t like 'solo%' then return schaetzflug.solo(m); end if;
+
   if t = 'create' then
     delete from schaetzflug.rooms where touched_at < now() - interval '12 hours';
+    delete from schaetzflug.games where finished_at < now() - interval '1 year';
     if (select count(*) from schaetzflug.rooms where created_at > now() - interval '1 hour') >= 200 then return schaetzflug.err('busy', 'Gerade starten sehr viele Spiele. Versuch es in ein paar Minuten noch mal.'); end if;
     if m->>'club' ~ '^[0-9a-f-]{36}$' then clb := (m->>'club')::uuid; end if;
     loop

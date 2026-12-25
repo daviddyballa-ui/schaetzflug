@@ -1,11 +1,11 @@
 // Sprachen. Der deutsche Text im Code ist der Schlüssel, jede weitere Sprache liegt als Datei in ./lang.
 // Neue Sprache: Datei public/lang/xx.js anlegen, hier eintragen, npm test prüft die Vollständigkeit.
-export const LANGS = { de: 'Deutsch', en: 'English' };
+export const LANGS = { en: 'English', de: 'Deutsch', es: 'Español', fr: 'Français', it: 'Italiano', pt: 'Português' };
 export let lang = 'de';
 let D = null, nf, dec = ',', group = '.';
 const format = () => {
-  nf = new Intl.NumberFormat(lang === 'de' ? 'de-DE' : lang, { maximumFractionDigits: 3, numberingSystem: 'latn' });
-  const p = nf.formatToParts(12345.6); dec = p.find(x => x.type === 'decimal').value; group = p.find(x => x.type === 'group')?.value ?? '';
+  nf = new Intl.NumberFormat({ de: 'de-DE', pt: 'pt-BR' }[lang] ?? lang, { maximumFractionDigits: 3, useGrouping: 'always', numberingSystem: 'latn' });
+  const p = nf.formatToParts(1234567.8); dec = p.find(x => x.type === 'decimal').value; group = p.find(x => x.type === 'group')?.value ?? '';
 };
 format();
 export const number = n => nf.format(n);
@@ -53,4 +53,5 @@ export function firstLang(saved) {
   const want = [new URLSearchParams(location.search).get('lang'), saved, ...(navigator.languages ?? []).map(x => x.slice(0, 2))];
   return want.find(l => LANGS[l]) ?? 'en';
 }
-export const langMenu = () => `<select class="lang" aria-label="Sprache / Language">${Object.entries(LANGS).map(([k, n]) => `<option value="${k}" ${k === lang ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+/** Weltkugel, Kürzel, Pfeil. Darüber liegt unsichtbar die normale Auswahlliste, damit Handy und Tastatur sie gewohnt bedienen. */
+export const langMenu = () => `<span class="langbox"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9.500"/><ellipse cx="12" cy="12" rx="4.200" ry="9.500"/><path d="M2.500 12H21.500"/></svg><b aria-hidden="true">${lang.toUpperCase()}</b><svg viewBox="0 0 12 8" width="12" height="8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity=".7" aria-hidden="true"><path d="M1 1.500L6 6.500L11 1.500"/></svg><select class="lang" aria-label="Sprache / Language">${Object.entries(LANGS).map(([k, n]) => `<option value="${k}" ${k === lang ? 'selected' : ''}>${n}</option>`).join('')}</select></span>`;

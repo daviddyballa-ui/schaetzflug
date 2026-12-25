@@ -195,7 +195,7 @@ test('Sprachen: Oberfläche vollständig, Platzhalter und Fragen passen', async 
     for (const [k, v] of Object.entries(d.ui)) assert.equal(marks(v), marks(k), `${l}: ${k}`);
     for (const [id, e] of Object.entries(d.questions)) {
       const o = byId.get(id);
-      assert.ok(o?.active && e.q.length < 140 && /[?？؟]$/.test(e.q) && e.i && !!e.u === !!o.u, `${l} ${id}`);
+      assert.ok(o?.active && e.q.length < 160 && /[?？؟]$/.test(e.q) && e.i && !!e.u === !!o.u, `${l} ${id}`);
     }
   }
 });
@@ -210,4 +210,32 @@ test('Englische Runde: Kennung statt nur deutscher Text, keine rein deutschen Fr
   const only = await setup(['Bob'], { lang: 'en', cats: ['Deutschland'] });
   await only.next(); assert.ok((await list(only.c.pin)).length > 0, 'nie ohne Fragen');
   const de = await setup(['Cem'], {}); assert.equal((await de.next()).q.id, undefined);
+});
+
+test('Alleine: sieben Fragen, nichts verraten, doppelte Nachrichten zählen einmal, Freunde bekommen dieselben Fragen', async () => {
+  const id = n => `22222222-2222-4222-8222-22222222222${n}`, solo = async (t, x) => (await call({ t, ...x }))[0];
+  const fly = async (run, code, good) => {
+    const start = await solo('soloStart', { run, code, name: ' Oma ', av: {} }); assert.equal((await solo('soloStart', { run, name: 'x' })).code, start.code);
+    const ids = []; let sum = 0;
+    for (let n = 1; n <= 7; n++) {
+      const a = await solo('soloNext', { run }); assert.deepEqual([a.round, a.rounds, a.double, a.score], [n, 7, n === 7, sum]); assert.ok(!('a' in a.q) && !('i' in a.q) && a.waitMs >= 2900);
+      assert.equal((await solo('soloNext', { run })).round, n); ids.push(a.q.id);
+      const x = questions.find(y => y.q === a.q.q);
+      await q(`update schaetzflug.runs set since = clock_timestamp() where id = $1`, [run]);
+      const r = await solo('soloTip', { run, round: n, guess: good ? x.a : null }); assert.equal(r.q.a, x.a); sum += r.r.points;
+      assert.ok(good ? r.r.points > 900 : r.r.points === 0); assert.equal((await solo('soloTip', { run, round: n, guess: 1 })).score, sum); assert.equal(r.score, sum);
+    }
+    return { code: start.code, ids, book: await solo('soloNext', { run }) };
+  };
+  const one = await fly(id(1), undefined, true), two = await fly(id(2), one.code, false);
+  assert.deepEqual(one.ids, two.ids); assert.equal(new Set(one.ids).size, 7);
+  assert.equal(two.book.t, 'soloBook'); assert.deepEqual(two.book.top.map(x => [x.name, x.place, x.me]), [['Oma', 1, false], ['Oma', 2, true]]);
+  assert.deepEqual([two.book.all.n, two.book.all.below], [1, 0]); assert.equal(two.book.all.steps.reduce((a, b) => a + b), 2); assert.equal(two.book.answers.length, 7);
+  assert.equal((await solo('soloBook', { run: id(1) })).all.below, 1);
+  assert.equal((await solo('soloInfo', { code: one.code })).top.length, 2);
+  assert.equal((await solo('soloInfo', { code: 'nix' })).code, 'flight'); assert.equal((await solo('soloStart', { run: id(3), code: 'nix', name: 'A' })).code, 'flight');
+  assert.equal((await solo('soloNext', { run: id(4) })).code, 'flight'); assert.equal((await solo('soloNext', {})).code, 'bad'); assert.equal((await solo('soloStart', { run: id(5), name: ' ' })).code, 'name');
+  await solo('soloStart', { run: id(6), name: 'Zu spät' }); const a = await solo('soloNext', { run: id(6) });
+  await q(`update schaetzflug.runs set since = since - interval '2 minutes' where id = $1`, [id(6)]);
+  assert.equal((await solo('soloTip', { run: id(6), round: 1, guess: questions.find(y => y.q === a.q.q).a })).r.points, 0);
 });

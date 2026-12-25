@@ -4,6 +4,10 @@ Schätzspiel für die ganze Familie: Eine Frage, alle tippen eine Zahl auf dem e
 
 **Spielen:** https://daviddyballa-ui.github.io/schaetzflug/host.html auf dem Fernseher oder Laptop öffnen. Alle anderen scannen den QR-Code oder geben die PIN ein.
 
+**Alleine:** Auf der Startseite „Alleine losfliegen“. Sieben Fragen, danach ein Flugbuch und ein Link, über den Freunde dieselben Fragen für sich fliegen.
+
+**Sprachen:** Deutsch, Englisch, Spanisch, Französisch, Italienisch, Portugiesisch (`public/lang/`).
+
 ## Aufbau
 
 - `public/` ist die fertige Seite, ohne Build-Schritt. `host.*` ist der große Bildschirm, `index.html` und `play.*` sind die Handys.

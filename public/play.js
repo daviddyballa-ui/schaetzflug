@@ -3,6 +3,7 @@ import { OPTIONS, randomAvatar, headSvg, planeSvg } from './art.js';
 import { createSky } from './sky.js';
 import { logoSvg } from './logo.js';
 import { t, lang, setLang, firstLang, langMenu, localQ, serverText, seps } from './i18n.js';
+import { call, flightStage, playStage, verdict, bookView, playBook, dare, rivals } from './solo.js';
 
 await setLang(firstLang(store.get('lang')));
 
@@ -32,6 +33,7 @@ let seenSession = false; // auf dieser Seite schon mitgespielt
 let taken = false;
 let joinKey = uuid();   // bleibt über alle Versuche gleich, damit niemand doppelt beitritt
 let clock, revealTimer;
+let solo = null;        // läuft ein Flug alleine, steht hier alles dazu
 
 function cleanAvatar(av) {
   const base = randomAvatar();
@@ -134,6 +136,7 @@ const sendJoin = () => net.send({ t: 'join', pin: form.pin, name: form.name, av:
 // ---------- Ansicht wählen ----------
 function pick() {
   if (taken) return ['taken', viewTaken];
+  if (solo) return pickSolo();
   if (!state) return { home: ['home', viewHome], join: ['join', viewJoin], build: ['build', viewBuild], connecting: ['connecting', viewConnecting] }[local];
   const at = `${state.phase}:${state.round}`;
   if (state.phase === 'lobby') return editing ? ['edit', viewBuild] : ['lobby', viewLobby, updateLobby];
@@ -162,13 +165,14 @@ function render() {
     after[view.name]?.();
   }
   update?.();
+  document.body.classList.toggle('solo', !!solo);
   sky.set(!state || state.phase === 'lobby' ? 0 : state.phase === 'final' ? 1 : state.round / state.rounds);
 }
 // Ausgang aus einem laufenden oder abgebrochenen Spiel. Nicht beim Tippen, damit niemand aus Versehen rausfliegt.
-const EXIT = new Set([viewIntro, viewSent, viewLook, viewResult, viewBoard]);
+const EXIT = new Set([viewIntro, viewSent, viewLook, viewResult, viewBoard, viewSoloWait, viewSoloResult]);
 const after = {};
 
-const head = right => `<header class="bar"><b>${t`Frage ${state.round} von ${state.rounds}`}</b><span>${right ?? esc(state.q.cat)}</span></header>`;
+const head = right => `<header class="bar"><b>${t`Frage ${state.round} von ${state.rounds}`}</b>${solo ? muteButton() : ''}<span>${right ?? esc(state.q.cat)}</span></header>`;
 const pass = (top, stub, cls = '') => `<div class="pass ${cls}"><div class="pass-top">${top}</div><div class="pass-stub">${stub}</div></div>`;
 
 // ---------- Beitreten ----------
@@ -193,12 +197,17 @@ function viewHome() {
         <p class="soft">${t`Die PIN steht auf dem großen Bildschirm.`}</p>
       </form>
       <section class="card">
+        <h2>${t`Alleine spielen`}</h2>
+        <p class="soft">${t`Sieben Fragen, direkt hier. Danach forderst du Freunde mit denselben Fragen heraus.`}</p>
+        <button type="button" class="go wide" data-do="solo">${t`Alleine losfliegen`}</button>
+      </section>
+      <section class="card">
         <h2>${t`Neues Spiel`}</h2>
         <p class="soft">${t`Öffne das hier am Fernseher oder Laptop. Alle anderen spielen mit dem Handy mit.`}</p>
         <a class="go wide sun" href="./host.html?neu">${t`Neues Spiel starten`}</a>
         ${open?.pin ? `<a class="second" href="./host.html">${t`Zurück zu Spiel ${esc(open.pin)}`}</a>` : ''}
       </section>
-    </div>`;
+    </div><nav class="legal"><a href="./bilder.html">${t`Bildnachweise`}</a></nav>`;
 }
 function viewJoin() {
   return `<form id="join" novalidate>${pass(`
@@ -227,6 +236,7 @@ function fail(code, text) {
 app.addEventListener('submit', e => {
   e.preventDefault();
   if (waitingFor) return;
+  if (solo) return soloStart();
   if ($('#pin')) {
     form.pin = digits($('#pin').value, 6);
     if (form.pin.length !== 6) return fail('pin', t`Die PIN hat 6 Ziffern.`);
@@ -309,10 +319,11 @@ app.addEventListener('keydown', e => {
 
 const actions = {
   reload: () => location.reload(),
-  back() { if (editing) editing = null; else { local = 'join'; waitingFor = null; } render(); },
+  back() { if (editing) editing = null; else if (solo) solo.view = 'start'; else { local = 'join'; waitingFor = null; } render(); },
   home() { form.pin = ''; form.error = null; form.note = ''; waitingFor = null; local = 'home'; render(); $('#pin').focus(); },
   dice() { const r = randomAvatar(); if (editing) editing = r; else avatar = r; drawPreview(); drawTab(); },
   fly(b) {
+    if (solo) { store.set('avatar', avatar); solo.view = 'start'; return render(); }
     if (editing) { finishEdit(); return render(); }
     if (waitingFor) return;
     store.set('avatar', avatar);
@@ -323,8 +334,15 @@ const actions = {
   leave() { net.send({ t: 'leave' }); dropSession(); },
   // Am Ende nur die Seite verlassen: So bleibt man auf dem Siegertreppchen stehen.
   other() { store.set('session', null); location.href = './'; },
-  out() { if (confirm(t`Spiel verlassen? Mit PIN und demselben Namen kommst du zurück.`)) actions.other(); },
+  out() { if (solo) { if (confirm(t`Flug abbrechen? Dann zählt er nicht.`)) actions.soloHome(); return; } if (confirm(t`Spiel verlassen? Mit PIN und demselben Namen kommst du zurück.`)) actions.other(); },
   submit: () => submitGuess(),
+  solo: () => openSolo(),
+  soloLook() { form.name = $('#name').value; solo.view = 'build'; render(); },
+  soloNext: () => soloNext(),
+  soloAgain() { soloOff(); openSolo(); },
+  soloHome() { soloOff(); local = 'home'; history.replaceState(null, '', location.pathname); render(); },
+  dare: b => dare(solo.book, b),
+  mute(b) { sound.toggle(); b.innerHTML = muteIcon(); b.setAttribute('aria-pressed', !sound.muted); b.blur(); },
 };
 app.addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -362,10 +380,12 @@ function viewIntro() {
   const { q } = state;
   return `${head()}<div class="card center intro"><div class="mine small"><div class="bob">${planeSvg(me().av)}</div></div>
     ${state.double ? `<p class="tag">${t`Finale: doppelte Höhe`}</p>` : ''}
-    ${q.q ? `<h1 class="mid">${esc(q.q)}</h1><p class="soft">${q.pick ? t`Gleich kommen vier Antworten. Wer schnell ist, fliegt höher.` : t`Lies schon mal, gleich läuft die Zeit.`}</p>` : `<h1>${esc(q.cat)}</h1>`}</div>`;
+    ${shot(q)}${q.q ? `<h1 class="mid">${esc(q.q)}</h1><p class="soft">${q.pick ? t`Gleich kommen vier Antworten. Wer schnell ist, fliegt höher.` : t`Lies schon mal, gleich läuft die Zeit.`}</p>` : `<h1>${esc(q.cat)}</h1>`}</div>`;
 }
 after.viewIntro = () => say(`${t`Frage ${state.round} von ${state.rounds}`}. ${state.double ? t`Finale: doppelte Höhe` + '. ' : ''}${state.q.q ?? state.q.cat}`);
 
+/** Foto zur Frage. In der Gruppe hängt es auf dem großen Bildschirm, alleine steht es hier. */
+const shot = q => (solo && q.img ? `<figure class="shot"><img src="./${esc(q.img)}" alt=""><figcaption>${esc(q.credit)}</figcaption></figure>` : '');
 const KEYS = ['1', '2', '3', 'del', '4', '5', '6', '7', '8', '9', '000', '0', ','];
 const KEY_LABEL = { del: 'Löschen', ',': 'Komma', '000': 'Drei Nullen' };
 const BACK = '<svg viewBox="0 0 28 20" width="30" height="22" aria-hidden="true"><path d="M9 2H24Q26 2 26 4V16Q26 18 24 18H9L2 10Z M13 7L19 13M19 7L13 13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/></svg>';
@@ -373,7 +393,7 @@ function viewAsk() {
   if (input.round !== state.round) input = noInput(state.round);
   const { q } = state;
   return `${head('<span id="secs" class="mono"></span>')}<div class="time"><i id="time"></i></div>
-    <div class="card ask"><h1 id="q">${esc(q.q)}</h1></div>
+    <div class="card ask">${shot(q)}<h1 id="q">${esc(q.q)}</h1></div>
     <div class="card guess"><output id="guess" class="mono" aria-label="${t`Dein Tipp`}"></output><span>${q.year ? t`Jahreszahl` : esc(q.u)}</span></div>
     <div class="keys ${q.year ? 'year' : ''}">${KEYS.filter(k => !q.year || (k !== ',' && k !== '000')).map(k =>
       `<button type="button" data-key="${k}" class="mono k-${k === ',' ? 'comma' : k}" ${KEY_LABEL[k] ? `aria-label="${t(KEY_LABEL[k])}"` : ''}>${k === 'del' ? BACK : k === ',' ? seps().dec : k}</button>`).join('')}</div>
@@ -384,7 +404,7 @@ function viewPick() {
   if (input.round !== state.round) input = noInput(state.round);
   const { q } = state;
   return `${head('<span id="secs" class="mono"></span>')}<div class="time"><i id="time"></i></div>
-    <div class="card ask"><h1 id="q">${esc(q.q)}</h1></div>
+    <div class="card ask">${shot(q)}<h1 id="q">${esc(q.q)}</h1></div>
     <div class="picks">${q.o.map((v, i) => `<button type="button" data-pick="${v}" class="p${i}"><b>${'ABCD'[i]}</b><span class="mono" style="--n:${widthOf(num(v, q.year))}">${tight(num(v, q.year))}</span>${q.u ? `<small>${esc(q.u)}</small>` : ''}</button>`).join('')}</div>`;
 }
 after.viewPick = () => {
@@ -402,7 +422,7 @@ after.viewAsk = () => {
 function fitQuestion() {
   const q = $('#q'), box = q?.parentElement;
   if (!box) return;
-  for (let size = 24; size >= 14; size--) {
+  for (let size = solo && innerWidth >= 900 ? 46 : 24; size >= 14; size--) {
     q.style.fontSize = size + 'px';
     if (box.scrollHeight <= box.clientHeight && app.scrollHeight <= app.clientHeight) break;
   }
@@ -415,7 +435,8 @@ function tick() {
   bar.style.transform = `scaleX(${state.duration ? Math.min(1, left / state.duration) : 0})`;
   bar.classList.toggle('late', left < 5000);
   const secs = `${Math.ceil(left / 1000)} s`, out = $('#secs');
-  if (out.dataset.s !== secs) { out.dataset.s = secs; out.innerHTML = tight(secs); }
+  if (out.dataset.s !== secs) { out.dataset.s = secs; out.innerHTML = tight(secs); if (solo && left > 0 && left < 5000) sound?.tick(); }
+  if (solo && !left && canType()) soloTimeout();
 }
 
 /** "12345,5" -> "12.345,5"; Jahreszahlen ohne Punkt. */
@@ -434,7 +455,7 @@ function showGuess() {
   b.disabled = !text;
   b.textContent = input.failed ? t`Kam nicht an. Noch mal senden` : t`Tipp abgeben`;
 }
-const canType = () => state?.phase === 'question' && myGuess() == null;
+const canType = () => state?.phase === 'question' && myGuess() == null && !solo?.sending;
 function type(key) {
   if (!canType()) return;
   const { year } = state.q;
@@ -449,7 +470,7 @@ function type(key) {
   input.raw = raw;
   showGuess();
 }
-const sendGuess = () => net.send({ t: 'answer', guess: input.sent, round: input.round });
+const sendGuess = () => (solo ? soloTip(input.sent) : net.send({ t: 'answer', guess: input.sent, round: input.round }));
 /** Zeigt den Tipp sofort als abgegeben. Ohne Verbindung geht er beim Wiedereinstieg noch mal raus. */
 function submitGuess() {
   const guess = guessValue(input.raw);
@@ -550,4 +571,106 @@ function updateFinal() {
 }
 after.viewFinal = () => { const { p, n, shared } = standing(); say(`${t`Ende.`} ${place(n, shared)}, ${metres(p.score)}.`); };
 
-render();
+// ---------- Alleine ----------
+let sound = null;
+const SPEAKER = '<path d="M3 9v6h4l5 4V5L7 9z" fill="currentColor"/>';
+const muteIcon = () => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">${SPEAKER}${sound?.muted ? '<path d="M16 9.500l5 5M21 9.500l-5 5"/>' : '<path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>'}</svg>`;
+const muteButton = () => `<button type="button" class="mute" data-do="mute" aria-label="${t`Ton`}" aria-pressed="${!sound?.muted}">${muteIcon()}</button>`;
+const remember = () => { try { solo?.run && !solo.book ? sessionStorage.setItem('schaetzflug.solo', solo.run) : sessionStorage.removeItem('schaetzflug.solo'); } catch { /* privater Modus */ } };
+const flown = () => store.get('flown', {}); // Flug-Code -> eigener Lauf, damit jeder einen Flug nur einmal fliegt
+function soloOff() { clearTimeout(solo?.timer); sound?.music(null); solo = null; state = null; screen = ''; remember(); }
+async function openSolo(code) {
+  solo = { view: 'start', code, run: uuid() }; screen = ''; form.error = null;
+  import('./sound.js').then(x => { sound = x.sound; }).catch(() => {});
+  if (!code) return render();
+  const mine = flown()[code]; solo.view = 'wait'; render();
+  const me = solo;
+  try {
+    if (mine) { const b = await call({ t: 'soloBook', run: mine }); if (solo !== me) return; if (b.t === 'soloBook') return showBook(b); }
+    const m = await call({ t: 'soloInfo', code }); if (solo !== me) return;
+    if (m.t === 'error') { solo.code = undefined; form.error = { code: 'name', text: serverText(m.text) }; } else solo.top = m.top;
+  } catch { /* ohne Rangliste geht es auch */ }
+  solo.view = 'start'; render();
+}
+function pickSolo() {
+  if (!state) return { start: ['solo:start', viewSoloStart], build: ['solo:build', viewBuild], wait: ['solo:wait', viewSoloWait], book: ['solo:book', viewSoloBook], lost: ['solo:lost', viewSoloLost] }[solo.view];
+  const at = `${state.phase}:${state.round}`;
+  if (state.phase === 'reveal') return [at + ':solo', viewSoloResult];
+  if (state.phase === 'intro') return [at, viewIntro];
+  return solo.sending ? [at + ':sent', viewSoloWait] : state.q.o ? [at + ':pick', viewPick] : [at + ':ask', viewAsk, showGuess];
+}
+function viewSoloStart() {
+  const best = solo.top?.[0];
+  return `<form id="join" novalidate>${pass(`<div class="mine small"><div class="bob">${planeSvg(avatar)}</div></div>
+      <h1>${best ? t`${esc(best.name)} ist ${metres(best.score)} hoch geflogen. Schaffst du mehr?` : t`Alleine spielen`}</h1><p class="soft">${t`Sieben Fragen. Je näher du dran bist und je schneller du tippst, desto höher fliegst du.`}</p>${solo.top ? rivals(solo.top) : ''}`, `
+      <label for="name">${t`Dein Name`}</label><input id="name" maxlength="14" autocomplete="nickname" autocapitalize="words" spellcheck="false" enterkeyhint="go" value="${esc(form.name)}" ${invalid('name')}>${problem('name')}
+      <button class="go wide">${t`Losfliegen`}</button><button type="button" class="second" data-do="soloLook">${t`Figur ändern`}</button>`)}
+    <button type="button" class="quiet" data-do="soloHome">${t`Zur Startseite`}</button></form>`;
+}
+function viewSoloWait() { return `<div class="card center"><div class="mine small"><div class="bob">${planeSvg(avatar)}</div></div><p>${t`Verbinde…`}</p></div>`; }
+function viewSoloLost() { return `<div class="card center"><h1>${t`Keine Verbindung`}</h1><p>${t`Dein Flug ist gespeichert. Prüf dein Netz und mach dann weiter.`}</p><button class="go wide" data-do="soloNext">${t`Weiterfliegen`}</button></div>`; }
+async function soloStart() {
+  form.name = $('#name').value.replace(/\s+/g, ' ').trim();
+  if (!form.name) return fail('name', t`Gib noch deinen Namen ein.`);
+  store.set('name', form.name); store.set('avatar', avatar); form.error = null;
+  sound?.unlock();
+  const me = solo; solo.view = 'wait'; render();
+  let m; try { m = await call({ t: 'soloStart', run: solo.run, code: solo.code, name: form.name, av: avatar, seen: store.get('seen', []) }); } catch { /* unten */ }
+  if (solo !== me) return;
+  if (!m || m.t === 'error') {
+    form.error = { code: 'name', text: m ? serverText(m.text) || t`Das hat nicht geklappt. Versuch es noch mal.` : t`Keine Verbindung` }; if (m?.code === 'flight') { solo.code = undefined; solo.top = null; }
+    solo.view = 'start'; return render();
+  }
+  remember(); soloNext();
+}
+async function soloNext() {
+  if (solo.busy) return;
+  const me = solo; solo.busy = true; clearTimeout(solo.timer);
+  if (!state) { solo.view = 'wait'; render(); } else { const b = $('[data-do="soloNext"]'); if (b) b.disabled = true; }
+  let m; try { m = await call({ t: 'soloNext', run: solo.run }); } catch { /* unten */ }
+  if (solo !== me) return;
+  solo.busy = false;
+  if (!m) { state = null; solo.view = 'lost'; return render(); }
+  if (m.t === 'soloBook') return showBook(m);
+  if (m.t !== 'soloNext') { soloOff(); await openSolo(); form.error = { code: 'name', text: serverText(m.text) }; screen = ''; return render(); }
+  const q = localQ(m.q); solo.sending = false; input = noInput(m.round);
+  const base = { round: m.round, rounds: m.rounds, double: m.double, q: { ...q, pick: !!q.o }, me: 'me', guess: null, settings: { lang }, players: [{ id: 'me', name: form.name, av: avatar, score: m.score, prev: m.score, on: true }] };
+  const seen = store.get('seen', []); if (!seen.includes(m.q.id)) store.set('seen', [...seen, m.q.id].slice(-600));
+  const start = sinceMs => { state = { ...base, phase: 'question', duration: m.duration }; since = Date.now() - sinceMs; sound?.music('question'); render(); };
+  if (!m.waitMs) return start(m.sinceMs);
+  state = { ...base, phase: 'intro', duration: m.waitMs }; since = Date.now(); render();
+  solo.timer = setTimeout(start, m.waitMs, 0);
+}
+/** Zeit um: Was schon da steht, zählt noch als Tipp. */
+function soloTimeout() { const g = state.q.o ? NaN : guessValue(input.raw); soloTip(Number.isFinite(g) ? g : null); render(); }
+async function soloTip(guess) {
+  if (solo.sending) return;
+  const me = solo, { round } = state; solo.sending = true; input.sent = guess; sound?.music(null); sound?.locked();
+  let m; try { m = await call({ t: 'soloTip', run: solo.run, round, guess }); } catch { /* unten */ }
+  if (solo !== me || state?.round !== round) return;
+  solo.sending = false;
+  if (m?.t !== 'soloTip') { state = null; solo.view = 'lost'; return render(); }
+  state = { ...state, phase: 'reveal', q: localQ(m.q), r: m.r, score: m.score }; render();
+}
+function viewSoloResult() { const { q, r, double, round, rounds, score } = state; return `${head(`<span id="total">${metres(score - r.points)}</span>`)}${flightStage(q, r, avatar)}<div class="pass late">${verdict(q, r, double, round === rounds, score)}</div>`; }
+after.viewSoloResult = async () => {
+  const at = screen, { q, r } = state;
+  await playStage(q, r, sound);
+  if (screen !== at) return;
+  $('.late').classList.remove('late'); $('#total').textContent = metres(state.score); $('.pass .go').focus({ preventScroll: true });
+  say(`${t`Richtig ist`} ${num(q.a, q.year)} ${q.u}. +${metres(r.points)}.`);
+};
+function showBook(b) {
+  state = null; solo.view = 'book'; solo.book = { ...b, list: b.list.map(localQ) }; screen = '';
+  store.set('flown', Object.fromEntries([...Object.entries(flown()).filter(([c]) => c !== b.code), [b.code, flown()[b.code] ?? solo.run]].slice(-40)));
+  remember(); history.replaceState(null, '', '?flug=' + b.code); render();
+}
+function viewSoloBook() { return bookView(solo.book); }
+after.viewSoloBook = () => { playBook(solo.book, sound); say(t`Du bist ${metres(solo.book.score)} hoch geflogen.`); };
+
+const urlFlight = /^[\w-]{4,12}$/.exec(new URLSearchParams(location.search).get('flug') ?? '')?.[0];
+let kept = null; try { kept = sessionStorage.getItem('schaetzflug.solo'); } catch { /* privater Modus */ }
+if (kept && !urlPin) { solo = { view: 'wait', run: kept }; import('./sound.js').then(x => { sound = x.sound; }).catch(() => {}); soloNext(); }
+else if (urlFlight && !urlPin) openSolo(urlFlight);
+else render();
+
