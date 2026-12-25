@@ -1,0 +1,138 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openDb } from '../tools/db.mjs';
+import { questions } from '../questions.js';
+
+const { db, call } = await openDb();
+const state = l => l.find(m => m.t === 'state');
+const code = l => l.find(m => m.t === 'error')?.code;
+const q = async (s, p) => (await db.query(s, p)).rows;
+const score = async (question, answers, dbl = false) => (await q('select schaetzflug.score($1::jsonb,$2::jsonb,$3) r', [JSON.stringify({ year: false, ...question }), JSON.stringify(answers), dbl]))[0].r;
+/** Uhr vorstellen: alle Zeitstempel des Raums rücken in die Vergangenheit. */
+const skip = (pin, ms) => q(`update schaetzflug.rooms set since = since - $2 * interval '1 ms' where pin = $1`, [pin, ms]);
+
+async function setup(names, settings = {}) {
+  const [c, s0] = await call({ t: 'create', club: '11111111-1111-4111-8111-111111111111', settings });
+  const host = (t, x = {}) => call({ t, pin: c.pin, token: c.token, ...x });
+  const next = async () => { const s = state(await host('poll')); await skip(c.pin, 500); return state(await host('next', { from: s.phase, round: s.round })); };
+  const ps = [];
+  for (const name of names) { const j = (await call({ t: 'join', pin: c.pin, name, av: {} }))[0]; ps.push({ ...j, send: (t, x = {}) => call({ t, pin: c.pin, token: j.token, ...x }) }); }
+  const toQuestion = async () => { await skip(c.pin, 20000); return state(await host('poll')); };
+  return { c, s0, host, next, ps, toQuestion };
+}
+
+test('Punkte: näher bringt mehr, gleicher Abstand ist gleicher Rang', async () => {
+  const r = await score({ a: 9 }, [{ id: 'a', guess: 12, ms: 2000 }, { id: 'b', guess: 9, ms: 5000 }, { id: 'c', guess: 6, ms: 1000 }, { id: 'd', guess: 500, ms: 0 }]);
+  assert.deepEqual(r.map(x => [x.id, x.rank, x.points]), [['b', 1, 1000 - 15 + 300 + 200], ['c', 2, 667 - 3 + 150], ['a', 2, 667 - 6 + 150], ['d', 4, 0]]);
+});
+test('Punkte: allein kein Rangbonus, Finale doppelt, Jahre 10 m je Jahr, fast genau zählt als Punktlandung', async () => {
+  assert.equal((await score({ a: 9 }, [{ id: 'a', guess: 9, ms: 0 }]))[0].points, 1200);
+  assert.equal((await score({ a: 9 }, [{ id: 'a', guess: 9, ms: 0 }], true))[0].points, 2400);
+  assert.equal((await score({ a: 1900, year: true }, [{ id: 'a', guess: 1950, ms: 0 }]))[0].climb, 500);
+  assert.equal((await score({ a: 1900, year: true }, [{ id: 'a', guess: 1901, ms: 0 }]))[0].tier, 'landung');
+  assert.equal((await score({ a: 8849 }, [{ id: 'a', guess: 8848, ms: 0 }]))[0].tier, 'exakt');
+  assert.equal((await score({ a: 0 }, [{ id: 'a', guess: 1, ms: 0 }]))[0].points, 0);
+});
+test('Fragen: vollständig und eindeutig', () => {
+  assert.equal(new Set(questions.map(x => x.q)).size, questions.length);
+  for (const x of questions) assert.ok(x.q.endsWith('?') && x.q.length < 140 && x.a > 0 && x.i && (x.year || x.u), x.q);
+});
+
+test('ganzes Spiel mit 20 Fragen: Punkte summieren sich, keine Wiederholung, nichts verrät die Antwort', async () => {
+  const g = await setup(['Oma', 'Ben', 'Mia'], { rounds: 20 });
+  const seen = new Set(), sum = {};
+  let s = await g.next();
+  for (let n = 1; n <= 20; n++) {
+    assert.deepEqual([s.phase, s.round, s.rounds, s.double], ['intro', n, 20, n === 20]);
+    assert.ok(s.q.q && !('a' in s.q) && !('i' in s.q));
+    assert.ok(!seen.has(s.q.q)); seen.add(s.q.q);
+    s = await g.toQuestion(); assert.equal(s.phase, 'question');
+    const a = questions.find(x => x.q === s.q.q).a;
+    const r1 = state(await g.ps[0].send('answer', { round: n, guess: a }));
+    assert.equal(r1.guess, a); assert.equal(r1.results, null); assert.ok(!('a' in r1.q));
+    const other = state(await g.ps[1].send('poll'));
+    assert.equal(other.guess, null); assert.ok(!JSON.stringify(other.players).includes('guess'));
+    await g.ps[1].send('answer', { round: n, guess: a * 1.2 });
+    s = state(await g.ps[2].send('answer', { round: n, guess: a * 3 }));
+    assert.equal(s.phase, 'reveal'); assert.equal(s.q.a, a);
+    for (const r of s.results) sum[r.id] = (sum[r.id] || 0) + r.points;
+    for (const p of s.players) assert.equal(p.score, sum[p.id]);
+    s = await g.next();
+    if (n < 20) { assert.equal(s.phase, 'board'); s = await g.next(); }
+  }
+  assert.equal(s.phase, 'final');
+  s = await g.next();
+  assert.equal(s.phase, 'lobby'); assert.ok(s.players.every(p => p.score === 0 && !p.answered));
+  assert.deepEqual(s.wins, [{ n: 1, name: 'Oma' }]);
+  const log = await q('select payload from realtime.log');
+  for (const { payload: x } of log) if (!['reveal', 'final'].includes(x.phase)) assert.ok(!x.q || !('a' in x.q)), assert.equal(x.results, null);
+  assert.ok(!JSON.stringify(log).includes(g.c.token));
+});
+
+test('Doppelklick überspringt nichts, Spieler können nicht steuern', async () => {
+  const g = await setup(['Oma']);
+  let s = state(await g.host('next', { from: 'lobby', round: 0 })); assert.equal(s.phase, 'intro');
+  s = state(await g.host('next', { from: 'lobby', round: 0 })); assert.deepEqual([s.phase, s.round], ['intro', 1]);
+  await g.toQuestion();
+  s = state(await g.ps[0].send('next', { from: 'question', round: 1 })); assert.equal(s.phase, 'question');
+  s = state(await g.ps[0].send('answer', { round: 1, guess: 5 })); assert.equal(s.phase, 'reveal');
+  s = state(await g.host('next', { from: 'reveal', round: 1 })); assert.equal(s.phase, 'reveal'); // unter 0,4 s
+});
+test('Spiel vorzeitig beenden führt zur Siegerehrung', async () => {
+  const g = await setup(['Oma'], { rounds: 20 });
+  await g.next(); let s = await g.toQuestion();
+  await g.ps[0].send('answer', { round: 1, guess: questions.find(x => x.q === s.q.q).a });
+  s = await g.next(); assert.equal(s.phase, 'board');
+  await skip(g.c.pin, 500); s = state(await g.host('next', { from: 'board', round: 1, end: true }));
+  assert.equal(s.phase, 'final'); s = await g.next(); assert.equal(s.phase, 'lobby');
+});
+test('Uhr läuft ab, auch ohne Tipps und ohne Host', async () => {
+  const g = await setup(['Oma', 'Ben']);
+  await g.next(); await g.toQuestion(); await skip(g.c.pin, 60000);
+  const s = state(await g.ps[0].send('poll'));
+  assert.equal(s.phase, 'reveal'); assert.deepEqual(s.results, []);
+  assert.equal(code(await g.ps[0].send('answer', { round: 1, guess: 5 })), 'answer');
+});
+test('gesperrtes Handy hält die Runde offen, längst verschwundene nicht', async () => {
+  const g = await setup(['Oma', 'Ben']);
+  await g.next(); await g.toQuestion();
+  await q(`update schaetzflug.players set seen_at = clock_timestamp() where id = $1`, [g.ps[1].id]);
+  assert.equal(state(await g.ps[0].send('answer', { round: 1, guess: 5 })).phase, 'question');
+  await q(`update schaetzflug.players set seen_at = clock_timestamp() - interval '5 minutes' where id = $1`, [g.ps[1].id]);
+  assert.equal(state(await g.host('poll')).phase, 'reveal');
+});
+test('Beitreten: falsche PIN, doppelter Name, voll, Rückkehr mit Schlüssel, Rauswurf', async () => {
+  const g = await setup(['Oma']);
+  assert.equal(code(await call({ t: 'join', pin: '1', name: 'x' })), 'pin');
+  assert.equal(code(await call({ t: 'join', pin: g.c.pin, resume: true })), 'gone');
+  assert.equal(code(await call({ t: 'join', pin: g.c.pin, name: ' oMA ' })), 'name');
+  assert.equal(code(await call({ t: 'join', pin: g.c.pin, name: ' ' })), 'name');
+  assert.equal(state(await call({ t: 'join', pin: g.c.pin, token: g.ps[0].token, resume: true })).me, g.ps[0].id);
+  for (let i = 0; i < 19; i++) assert.ok(state(await call({ t: 'join', pin: g.c.pin, name: 'P' + i })));
+  assert.equal(code(await call({ t: 'join', pin: g.c.pin, name: 'Zu viel' })), 'pin');
+  await g.host('kick', { id: g.ps[0].id });
+  assert.equal((await g.ps[0].send('poll'))[0].t, 'kicked');
+  assert.equal((await call({ t: 'resumeHost', pin: g.c.pin, token: 'falsch' }))[0].t, 'gone');
+  assert.equal((await call({ t: 'resumeHost', pin: g.c.pin, token: g.c.token }))[0].t, 'created');
+});
+test('eigene Fragen kommen sicher dran, auch ganz ohne Themen', async () => {
+  const custom = [{ q: 'Wie alt ist Oma?', a: 81, u: 'Jahre' }, { q: 'Wann war die Hochzeit?', a: 1968, year: true }, { q: '', a: 1 }, { q: 'kaputt?', a: 'x' }];
+  let g = await setup(['Oma'], { rounds: 5, custom, cats: ['Tiere'] });
+  assert.equal(g.s0.customCount, 2); await g.next();
+  const [{ list }] = await q('select list from schaetzflug.rooms where pin = $1', [g.c.pin]);
+  assert.equal(list.length, 5); assert.equal(list.filter(x => x.cat === 'Eigene Frage').length, 2); assert.equal(list[4].year, false);
+  g = await setup(['Oma'], { rounds: 5, custom, cats: [] });
+  assert.equal((await g.next()).rounds, 2);
+});
+test('kaputte Nachrichten stören nichts', async () => {
+  const g = await setup(['Oma']);
+  for (const m of [null, 5, [], {}, { t: 5 }, { t: 'join', pin: { x: 1 } }, { t: 'create', settings: 'x', seen: 7, club: 'zzz' }, { t: 'create', settings: { custom: [1, null, { q: 5, a: 1e300 }] } }, { t: 'poll', pin: g.c.pin, token: { a: 1 } }, { t: 'answer', pin: g.c.pin, token: g.ps[0].token, guess: '5' }, { t: 'avatar', pin: g.c.pin, token: g.ps[0].token, av: 'x' }]) assert.ok(Array.isArray(await call(m)), JSON.stringify(m));
+  assert.equal(state(await g.host('poll')).phase, 'lobby');
+});
+test('von außen ist nur die Spielfunktion erreichbar', async () => {
+  await db.exec('set role anon');
+  try {
+    for (const s of ['select * from schaetzflug.questions', 'select * from schaetzflug.rooms', `select schaetzflug.wins(null)`]) await assert.rejects(db.query(s), /permission denied/);
+    assert.equal((await call({ t: 'create' }))[0].t, 'created');
+  } finally { await db.exec('reset role'); }
+});

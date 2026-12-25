@@ -1,0 +1,281 @@
+-- Schätzflug: alles liegt im eigenen Schema "schaetzflug", das die API nicht nach außen gibt.
+-- Einziger Zugang von außen ist die Funktion public.schaetzflug(jsonb).
+create schema if not exists schaetzflug;
+revoke all on schema schaetzflug from public;
+
+create table schaetzflug.questions (
+  id text primary key, ord int not null, cat text not null, q text not null, a numeric not null check (a >= 0),
+  u text not null default '', i text not null default '', year boolean not null default false, active boolean not null default true
+);
+create table schaetzflug.rooms (
+  pin text primary key, token uuid not null default gen_random_uuid(), club uuid,
+  phase text not null default 'lobby', round int not null default 0, v bigint not null default 1,
+  since timestamptz not null default clock_timestamp(), duration int not null default 0,
+  settings jsonb not null default '{"rounds":7,"seconds":30,"cats":[]}', custom jsonb not null default '[]',
+  seen text[] not null default '{}', list jsonb not null default '[]', results jsonb, wins jsonb not null default '[]',
+  created_at timestamptz not null default now(), touched_at timestamptz not null default now()
+);
+create table schaetzflug.players (
+  id text primary key default substr(gen_random_uuid()::text, 1, 8), pin text not null references schaetzflug.rooms on delete cascade,
+  token uuid not null default gen_random_uuid(), name text not null, av jsonb not null,
+  score int not null default 0, prev int not null default 0, guess numeric, ms int,
+  seen_at timestamptz not null default clock_timestamp(), joined_at timestamptz not null default clock_timestamp()
+);
+create index players_pin on schaetzflug.players (pin);
+create unique index players_name on schaetzflug.players (pin, lower(name));
+create table schaetzflug.games (
+  id bigint generated always as identity primary key, club uuid, finished_at timestamptz not null default now(), result jsonb not null
+);
+create index games_club on schaetzflug.games (club);
+alter table schaetzflug.questions enable row level security;
+alter table schaetzflug.rooms enable row level security;
+alter table schaetzflug.players enable row level security;
+alter table schaetzflug.games enable row level security;
+
+create function schaetzflug.clean(s text, n int) returns text language sql immutable set search_path = '' as $$
+  select btrim(left(btrim(regexp_replace(coalesce(s, ''), '[[:cntrl:]<>[:space:]]+', ' ', 'g')), n))
+$$;
+
+create function schaetzflug.avatar(a jsonb) returns jsonb language sql immutable set search_path = '' as $$
+  select jsonb_object_agg(k, case when a->>k ~ '^\d{1,2}$' and (a->>k)::int < n then (a->>k)::int else 0 end)
+  from (values ('skin', 6), ('hair', 9), ('hairColor', 8), ('face', 8), ('hat', 9), ('color', 12)) t(k, n)
+$$;
+
+-- Was alle sehen dürfen. Antwort und Tipps stehen erst ab der Auflösung drin.
+create function schaetzflug.snapshot(r schaetzflug.rooms) returns jsonb language sql stable set search_path = '' as $$
+  select jsonb_build_object(
+    't', 'state', 'v', r.v, 'pin', r.pin, 'phase', r.phase, 'round', r.round,
+    'rounds', case when r.phase = 'lobby' then (r.settings->>'rounds')::int else jsonb_array_length(r.list) end,
+    'sinceMs', greatest(0, round(extract(epoch from clock_timestamp() - r.since) * 1000)), 'duration', r.duration,
+    'double', r.phase <> 'lobby' and r.round = jsonb_array_length(r.list) and r.round > 1,
+    'q', case when r.phase in ('intro', 'question', 'board') then (r.list->(r.round - 1)) - 'a' - 'i' - 'id'
+              when r.phase in ('reveal', 'final') then (r.list->(r.round - 1)) - 'id' end,
+    'results', case when r.phase = 'reveal' then r.results end,
+    'players', coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'av', p.av, 'score', p.score, 'prev', p.prev,
+        'on', p.seen_at > clock_timestamp() - interval '20 seconds', 'answered', p.guess is not null) order by p.joined_at, p.id)
+      from schaetzflug.players p where p.pin = r.pin), '[]'),
+    'settings', r.settings, 'customCount', jsonb_array_length(r.custom), 'wins', case when r.phase = 'lobby' then r.wins else '[]' end)
+$$;
+
+create function schaetzflug.wins(c uuid) returns jsonb language sql stable set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('name', name, 'n', n) order by n desc, name), '[]') from (
+    select w->>'name' name, count(*) n from schaetzflug.games g, jsonb_array_elements(g.result) w
+    where g.club = c and (w->>'place')::int = 1 group by 1 order by 2 desc, 1 limit 5) t
+$$;
+
+create function schaetzflug.apply_settings(r schaetzflug.rooms, s jsonb) returns schaetzflug.rooms language plpgsql stable set search_path = '' as $$
+declare cats jsonb; allc jsonb;
+begin
+  select jsonb_agg(cat order by o) into allc from (select cat, min(ord) o from schaetzflug.questions where active group by cat) t;
+  if s->>'rounds' in ('5', '7', '10', '15', '20') then r.settings := r.settings || jsonb_build_object('rounds', (s->>'rounds')::int); end if;
+  if s->>'seconds' in ('20', '30', '45', '60') then r.settings := r.settings || jsonb_build_object('seconds', (s->>'seconds')::int); end if;
+  if jsonb_typeof(s->'cats') = 'array' then
+    select coalesce(jsonb_agg(c), '[]') into cats from jsonb_array_elements(allc) c where s->'cats' @> jsonb_build_array(c);
+    r.settings := r.settings || jsonb_build_object('cats', cats);
+  end if;
+  if jsonb_typeof(s->'custom') = 'array' then
+    select coalesce(jsonb_agg(x), '[]') into r.custom from (
+      select jsonb_build_object('id', 'own' || n, 'cat', 'Eigene Frage', 'q', schaetzflug.clean(c->>'q', 200), 'a', (c->>'a')::numeric,
+        'u', schaetzflug.clean(c->>'u', 30), 'i', schaetzflug.clean(c->>'i', 240), 'year', coalesce(c->>'year', '') = 'true') x
+      from jsonb_array_elements(s->'custom') with ordinality t(c, n)
+      where n <= 40 and schaetzflug.clean(c->>'q', 200) <> '' and jsonb_typeof(c->'a') = 'number' and (c->>'a')::numeric between 0 and 1e15) y;
+  end if;
+  -- Ohne Themen und ohne eigene Fragen gäbe es nichts zu spielen.
+  if jsonb_array_length(r.settings->'cats') = 0 and jsonb_array_length(r.custom) = 0 then
+    r.settings := r.settings || jsonb_build_object('cats', allc);
+  end if;
+  return r;
+end $$;
+
+-- Eigene Fragen kommen sicher dran, der Rest ist nach Themen gemischt und noch nicht gespielt.
+create function schaetzflug.pick(r schaetzflug.rooms) returns schaetzflug.rooms language plpgsql volatile set search_path = '' as $$
+declare n int := (r.settings->>'rounds')::int; own jsonb; need int; fresh int; rest jsonb; l jsonb; last_id text;
+begin
+  select coalesce(jsonb_agg(c), '[]') into own from (select c from jsonb_array_elements(r.custom) c order by random() limit n) t;
+  need := n - jsonb_array_length(own);
+  select count(*) into fresh from schaetzflug.questions q where q.active and r.settings->'cats' ? q.cat and q.id <> all (r.seen);
+  if fresh < need then
+    r.seen := array(select s from unnest(r.seen) s where s not in (select q.id from schaetzflug.questions q where r.settings->'cats' ? q.cat));
+  end if;
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'cat', cat, 'q', q, 'a', a, 'u', u, 'i', i, 'year', year)), '[]') into rest from (
+    select t.* from (select q.*, row_number() over (partition by q.cat order by random()) rn, random() rnd from schaetzflug.questions q
+      where q.active and r.settings->'cats' ? q.cat and q.id <> all (r.seen)) t order by rn, rnd limit need) x;
+  l := own || rest;
+  -- Das Finale ist nach Möglichkeit keine Jahreszahl, da liegen alle zu dicht beieinander.
+  select c->>'id' into last_id from jsonb_array_elements(l) c where not (c->>'year')::boolean order by random() limit 1;
+  select jsonb_agg(c order by (c->>'id' is not distinct from last_id)::int, random()) into r.list from jsonb_array_elements(l) c;
+  return r;
+end $$;
+
+create function schaetzflug.enter(r schaetzflug.rooms, p text, ms int, at timestamptz default clock_timestamp()) returns schaetzflug.rooms language plpgsql set search_path = '' as $$
+begin r.phase := p; r.duration := ms; r.since := at; r.v := r.v + 1; return r; end $$;
+
+create function schaetzflug.next_round(r schaetzflug.rooms) returns schaetzflug.rooms language plpgsql set search_path = '' as $$
+declare q jsonb;
+begin
+  r.round := r.round + 1; r.results := null; q := r.list->(r.round - 1);
+  update schaetzflug.players set guess = null, ms = null, prev = score where pin = r.pin;
+  if q->>'id' not like 'own%' then r.seen := r.seen || (q->>'id'); end if;
+  -- Lesezeit, bevor die Uhr läuft.
+  return schaetzflug.enter(r, 'intro', greatest(3600, 1800 + 60 * length(q->>'q')));
+end $$;
+
+-- Punkte: 1000 m minus Abstand in Prozent (bei Jahreszahlen 10 m je Jahr), minus 3 m je Sekunde, plus Bonus für die besten drei.
+create function schaetzflug.score(q jsonb, answers jsonb, dbl boolean) returns jsonb language sql immutable set search_path = '' as $$
+  with a as (
+    select x->>'id' id, (x->>'guess')::numeric guess, (x->>'ms')::int ms, (x->>'guess')::numeric - (q->>'a')::numeric diff,
+      abs((x->>'guess')::numeric - (q->>'a')::numeric) / case when (q->>'year')::boolean then 100 else greatest((q->>'a')::numeric, 0.000000001) end e
+    from jsonb_array_elements(answers) x
+  ), b as (
+    select a.*, rank() over (order by e) rank, e < max(e) over () beat,
+      case when diff = 0 or (not (q->>'year')::boolean and e <= 0.005) then 'exakt' when e <= 0.1 then 'landung' when e <= 0.4 then 'kurs' when e < 1 then 'abseits' else 'verflogen' end tier,
+      round(1000 * greatest(0, 1 - e))::int climb
+    from a
+  ), c as (
+    select b.*, least(climb, ms / 1000 * 3) slow,
+      (case when beat then case rank when 1 then 300 when 2 then 150 when 3 then 75 else 0 end else 0 end) + (case when tier = 'exakt' then 200 else 0 end) bonus
+    from b
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'guess', guess, 'ms', ms, 'diff', diff, 'tier', tier, 'rank', rank, 'climb', climb, 'slow', slow, 'bonus', bonus,
+    'points', (climb - slow + bonus) * case when dbl then 2 else 1 end) order by e, ms), '[]') from c
+$$;
+
+create function schaetzflug.reveal(r schaetzflug.rooms) returns schaetzflug.rooms language plpgsql set search_path = '' as $$
+begin
+  select schaetzflug.score(r.list->(r.round - 1), coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'guess', p.guess, 'ms', p.ms)), '[]'),
+    r.round = jsonb_array_length(r.list) and r.round > 1) into r.results from schaetzflug.players p where p.pin = r.pin and p.guess is not null;
+  update schaetzflug.players p set score = p.score + (x->>'points')::int from jsonb_array_elements(r.results) x where p.pin = r.pin and p.id = x->>'id';
+  return schaetzflug.enter(r, 'reveal', 0);
+end $$;
+
+-- Abgelaufene Uhren weiterstellen. Das löst jeder Aufruf aus, es braucht keinen Dauerprozess.
+create function schaetzflug.settle(r schaetzflug.rooms) returns schaetzflug.rooms language plpgsql set search_path = '' as $$
+begin
+  if r.phase = 'intro' and clock_timestamp() >= r.since + r.duration * interval '1 ms' then
+    r := schaetzflug.enter(r, 'question', (r.settings->>'seconds')::int * 1000, r.since + r.duration * interval '1 ms');
+  end if;
+  if r.phase = 'question' and (
+    -- 0,4 s Luft, damit ein Tipp in letzter Sekunde noch ankommt
+    clock_timestamp() >= r.since + (r.duration + 400) * interval '1 ms'
+    -- oder alle haben getippt; wer sein Handy kurz gesperrt hat, bekommt seine Zeit
+    or (exists (select 1 from schaetzflug.players p where p.pin = r.pin and p.guess is not null)
+      and not exists (select 1 from schaetzflug.players p where p.pin = r.pin and p.guess is null and p.seen_at > r.since - interval '15 seconds')))
+  then r := schaetzflug.reveal(r); end if;
+  return r;
+end $$;
+
+create function schaetzflug.err(code text, txt text) returns jsonb language sql immutable set search_path = '' as $$
+  select jsonb_build_array(jsonb_build_object('t', 'error', 'code', code, 'text', txt)) $$;
+
+-- Ein Aufruf = eine Nachricht {t, pin, token, ...}. Antwort = Liste von Nachrichten.
+create function public.schaetzflug(m jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  r schaetzflug.rooms; p schaetzflug.players; t text; tok text; host boolean; clb uuid; v0 bigint; res jsonb := '[]'; st jsonb; nm text; g numeric;
+begin
+  if jsonb_typeof(m) is distinct from 'object' or pg_column_size(m) > 60000 then return schaetzflug.err('bad', ''); end if;
+  t := m->>'t'; tok := coalesce(m->>'token', '');
+
+  if t = 'create' then
+    delete from schaetzflug.rooms where touched_at < now() - interval '12 hours';
+    if (select count(*) from schaetzflug.rooms where created_at > now() - interval '1 hour') >= 200 then return schaetzflug.err('busy', 'Gerade starten sehr viele Spiele. Versuch es in ein paar Minuten noch mal.'); end if;
+    if m->>'club' ~ '^[0-9a-f-]{36}$' then clb := (m->>'club')::uuid; end if;
+    loop
+      insert into schaetzflug.rooms (pin, club) values ((100000 + floor(random() * 900000))::int::text, clb) on conflict do nothing returning * into r;
+      exit when found;
+    end loop;
+    r := schaetzflug.apply_settings(r, '{"cats":[]}');
+    r := schaetzflug.apply_settings(r, coalesce(m->'settings', '{}'));
+    if jsonb_typeof(m->'seen') = 'array' then r.seen := array(select left(x, 12) from jsonb_array_elements_text(m->'seen') x limit 500); end if;
+    r.wins := schaetzflug.wins(r.club);
+    update schaetzflug.rooms set settings = r.settings, custom = r.custom, seen = r.seen, wins = r.wins where pin = r.pin;
+    return jsonb_build_array(jsonb_build_object('t', 'created', 'pin', r.pin, 'token', r.token,
+      'categories', (select jsonb_agg(cat order by o) from (select cat, min(ord) o from schaetzflug.questions where active group by cat) c)), schaetzflug.snapshot(r));
+  end if;
+
+  select * into r from schaetzflug.rooms where pin = m->>'pin' for update;
+  if not found then
+    if t = 'join' then return schaetzflug.err('pin', 'Diese PIN gibt es nicht. Schau noch mal auf den großen Bildschirm.'); end if;
+    return '[{"t":"gone"}]';
+  end if;
+  v0 := r.v; host := r.token::text = tok;
+
+  if t = 'resumeHost' then
+    if not host then return '[{"t":"gone"}]'; end if;
+    res := jsonb_build_array(jsonb_build_object('t', 'created', 'pin', r.pin, 'token', r.token,
+      'categories', (select jsonb_agg(cat order by o) from (select cat, min(ord) o from schaetzflug.questions where active group by cat) c)));
+  end if;
+
+  if not host then
+    select * into p from schaetzflug.players x where x.pin = r.pin and x.token::text = tok;
+    if p.id is null then
+      if t <> 'join' then return '[{"t":"kicked"}]'; end if;
+      if m->>'resume' is not null then return schaetzflug.err('gone', ''); end if;
+      nm := schaetzflug.clean(m->>'name', 14);
+      if nm = '' then return schaetzflug.err('name', 'Gib noch deinen Namen ein.'); end if;
+      if exists (select 1 from schaetzflug.players x where x.pin = r.pin and lower(x.name) = lower(nm)) then return schaetzflug.err('name', '„' || nm || '“ fliegt schon mit. Nimm einen anderen Namen.'); end if;
+      if (select count(*) from schaetzflug.players x where x.pin = r.pin) >= 20 then return schaetzflug.err('pin', 'Das Flugfeld ist voll. Es passen 20 Leute rein.'); end if;
+      insert into schaetzflug.players (pin, name, av) values (r.pin, nm, schaetzflug.avatar(m->'av')) returning * into p;
+      r.v := r.v + 1;
+    else
+      if p.seen_at < clock_timestamp() - interval '20 seconds' then r.v := r.v + 1; end if;
+      update schaetzflug.players set seen_at = clock_timestamp() where id = p.id;
+    end if;
+    if t = 'join' then res := jsonb_build_array(jsonb_build_object('t', 'joined', 'pin', r.pin, 'token', p.token, 'id', p.id)); end if;
+  end if;
+
+  if t = 'answer' and not host then
+    if jsonb_typeof(m->'guess') = 'number' then g := round((m->>'guess')::numeric, 6); end if;
+    if r.phase = 'question' and p.guess is null and m->>'round' = r.round::text and g between 0 and 1e15 then
+      update schaetzflug.players set guess = g, ms = least(r.duration, greatest(0, extract(epoch from clock_timestamp() - r.since) * 1000)) where id = p.id;
+      r.v := r.v + 1;
+    elsif p.guess is null then res := res || schaetzflug.err('answer', 'Dein Tipp kam leider nicht mehr an.');
+    end if;
+  elsif t = 'avatar' and not host then
+    update schaetzflug.players set av = schaetzflug.avatar(m->'av') where id = p.id; r.v := r.v + 1;
+  elsif t = 'leave' and not host then
+    delete from schaetzflug.players where id = p.id; r.v := r.v + 1;
+  elsif t = 'settings' and host and r.phase = 'lobby' then
+    r := schaetzflug.apply_settings(r, coalesce(m->'settings', '{}')); r.v := r.v + 1;
+  elsif t = 'kick' and host and r.phase = 'lobby' then
+    delete from schaetzflug.players x where x.pin = r.pin and x.id = m->>'id'; r.v := r.v + 1;
+  end if;
+
+  r := schaetzflug.settle(r);
+
+  -- "from" und "round" fangen Doppelklicks und veraltete Klicks ab.
+  if t = 'next' and host and m->>'from' = r.phase and m->>'round' = r.round::text and (r.phase = 'lobby' or r.since < clock_timestamp() - interval '400 ms') then
+    if r.phase = 'lobby' and exists (select 1 from schaetzflug.players x where x.pin = r.pin) then
+      update schaetzflug.players set score = 0, prev = 0 where pin = r.pin;
+      r := schaetzflug.pick(r); r.round := 0; r := schaetzflug.next_round(r);
+    elsif r.phase = 'question' then r := schaetzflug.reveal(r);
+    elsif r.phase = 'reveal' and r.round < jsonb_array_length(r.list) then r := schaetzflug.enter(r, 'board', 0);
+    elsif r.phase = 'reveal' or (r.phase = 'board' and m->>'end' = 'true') then
+      insert into schaetzflug.games (club, result) select r.club, jsonb_agg(jsonb_build_object('name', name, 'score', score, 'place', place) order by place)
+        from (select name, score, rank() over (order by score desc) place from schaetzflug.players where pin = r.pin) x having count(*) > 0 and max(score) > 0;
+      r := schaetzflug.enter(r, 'final', 0);
+    elsif r.phase = 'board' then r := schaetzflug.next_round(r);
+    elsif r.phase = 'final' then
+      update schaetzflug.players set score = 0, prev = 0, guess = null, ms = null where pin = r.pin;
+      r.round := 0; r.list := '[]'; r.results := null; r.wins := schaetzflug.wins(r.club); r := schaetzflug.enter(r, 'lobby', 0);
+    end if;
+  end if;
+
+  st := schaetzflug.snapshot(r);
+  if r.v <> v0 then
+    update schaetzflug.rooms set phase = r.phase, round = r.round, v = r.v, since = r.since, duration = r.duration, settings = r.settings, custom = r.custom,
+      seen = r.seen, list = r.list, results = r.results, wins = r.wins, touched_at = now() where pin = r.pin;
+    perform realtime.send(st, 'state', 'schaetzflug:' || r.pin, false);
+  elsif r.touched_at < now() - interval '10 minutes' then update schaetzflug.rooms set touched_at = now() where pin = r.pin;
+  end if;
+  if t = 'leave' then return '[]'; end if;
+  if host then st := st || jsonb_build_object('seen', case when r.phase = 'final' then to_jsonb(r.seen) end);
+  else st := st || jsonb_build_object('me', p.id, 'guess', (select x.guess from schaetzflug.players x where x.id = p.id)); end if;
+  return res || jsonb_build_array(st);
+exception
+  when unique_violation then return schaetzflug.err('name', 'Diesen Namen gibt es schon. Nimm einen anderen.');
+  when invalid_text_representation or numeric_value_out_of_range or invalid_parameter_value then return schaetzflug.err('bad', '');
+end $$;
+
+revoke all on all functions in schema schaetzflug from public;
+revoke all on function public.schaetzflug(jsonb) from public;
+grant execute on function public.schaetzflug(jsonb) to anon, authenticated;

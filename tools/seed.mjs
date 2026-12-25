@@ -1,0 +1,9 @@
+// Schreibt supabase/02_questions.sql aus questions.js
+import { writeFileSync } from 'node:fs';
+import { questions } from '../questions.js';
+const s = v => `'${String(v).replaceAll("'", "''")}'`;
+writeFileSync(new URL('../supabase/02_questions.sql', import.meta.url), `-- Erzeugt mit: npm run seed
+insert into schaetzflug.questions (id, ord, cat, q, a, u, i, year) values
+${questions.map((q, n) => `(${s(q.id)}, ${n + 1}, ${s(q.cat)}, ${s(q.q)}, ${q.a}, ${s(q.u)}, ${s(q.i)}, ${!!q.year})`).join(',\n')}
+on conflict (id) do update set ord = excluded.ord, cat = excluded.cat, q = excluded.q, a = excluded.a, u = excluded.u, i = excluded.i, year = excluded.year;
+`);

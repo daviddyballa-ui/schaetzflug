@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schätzflug: großer Bildschirm</title>
+<link rel="icon" href="./icon.svg">
+<link rel="stylesheet" href="./base.css">
+<link rel="stylesheet" href="./host.css">
+</head>
+<body>
+<canvas id="sky"></canvas>
+<header id="hud" hidden>
+  <span class="hud-pin">PIN <b class="mono" id="hudPin"></b></span>
+  <ol id="track" aria-label="Runden"></ol>
+  <span class="hud-tools">
+    <button id="mute" type="button">Ton aus</button>
+    <button id="full" type="button">Vollbild</button>
+  </span>
+</header>
+<main id="scene" aria-live="polite"></main>
+<div id="cine" hidden></div>
+<p id="net" role="status" hidden>Verbindung weg. Ich versuche es weiter.</p>
+<dialog id="own">
+  <form method="dialog" id="ownForm">
+    <h2>Eigene Fragen</h2>
+    <p>Etwa: Wie viele Kilometer sind es von uns bis zu Oma? Eigene Fragen kommen immer dran.</p>
+    <ul id="ownList"></ul>
+    <label class="wide">Frage<input id="oq" maxlength="200" autocomplete="off"></label>
+    <label>Antwort<input id="oa" inputmode="decimal" autocomplete="off" placeholder="42"></label>
+    <label>Einheit<input id="ou" maxlength="30" autocomplete="off" placeholder="Kilometer"></label>
+    <label class="check"><input id="oy" type="checkbox"> Die Antwort ist eine Jahreszahl</label>
+    <p id="oerr" role="alert"></p>
+    <div class="row"><button type="button" class="go" id="oadd">Frage hinzufügen</button><button class="plain" value="ok">Fertig</button></div>
+  </form>
+</dialog>
+<script type="module" src="./host.js"></script>
+</body>
+</html>

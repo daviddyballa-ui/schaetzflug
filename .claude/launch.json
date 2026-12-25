@@ -1,0 +1,13 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "schaetzflug",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "dev.js"
+      ],
+      "port": 4173
+    }
+  ]
+}

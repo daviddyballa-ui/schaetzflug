@@ -1,0 +1,22 @@
+{
+  "name": "schaetzflug",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node dev.js",
+    "test": "node --test",
+    "seed": "node tools/seed.mjs",
+    "vendor": "esbuild tools/vendor.js --bundle --format=esm --minify --target=es2020 --outfile=public/vendor.js",
+    "deploy": "git subtree split --prefix public -b gh-pages && git push -f origin gh-pages:gh-pages"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@supabase/realtime-js": "^2.121.0",
+    "esbuild": "^0.28.2",
+    "qrcode": "^1.5.4"
+  }
+}
