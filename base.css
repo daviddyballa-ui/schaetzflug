@@ -26,3 +26,5 @@ button { border: 0; background: none; cursor: pointer; touch-action: manipulatio
 
 /* Farben der vier Antworten, auf Handy und Bildschirm gleich */
 :is(.tile, .picks button).p0 { background: #c5371f; } :is(.tile, .picks button).p1 { background: #1d63c4; } :is(.tile, .picks button).p2 { background: #16784a; } :is(.tile, .picks button).p3 { background: #7a3db8; }
+
+.logo { display: block; width: 100%; height: auto; overflow: visible; }

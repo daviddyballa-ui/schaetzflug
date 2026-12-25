@@ -62,11 +62,8 @@ form .go { margin-top: 10px; }
 .viewHome { max-width: 860px; gap: 22px; }
 .viewHome > .title { margin-top: auto; } .viewHome > .doors { margin-bottom: auto; }
 .title { text-align: center; color: #fff; text-shadow: 0 2px 10px #050d2480; }
-.title h1 { font-size: clamp(2.7rem, 13vw, 5rem); line-height: 1; }
+.title h1 { max-width: 620px; margin: 0 auto; animation: bob 4s ease-in-out infinite alternate; }
 .title p { margin-top: 8px; font-size: 1.05rem; }
-.fleet { display: flex; justify-content: center; align-items: end; gap: 4%; margin-bottom: 12px; }
-.fleet svg { width: 26%; max-width: 170px; animation: bob 2.6s ease-in-out infinite alternate; }
-.fleet svg:nth-child(2) { width: 34%; max-width: 230px; margin-bottom: 14px; animation-duration: 3.1s; } .fleet svg:nth-child(3) { animation-duration: 2.2s; }
 .doors { display: grid; gap: 16px; }
 .doors .card { display: grid; gap: 12px; align-content: start; animation: in .22s cubic-bezier(.2, .8, .3, 1); }
 .doors h2 { font-size: 1.35rem; }
