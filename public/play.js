@@ -3,7 +3,7 @@ import { OPTIONS, randomAvatar, headSvg, planeSvg } from './art.js';
 import { createSky } from './sky.js';
 import { logoSvg } from './logo.js';
 import { t, lang, setLang, firstLang, langMenu, localQ, serverText, seps } from './i18n.js';
-import { call, flightStage, playStage, verdict, bookView, playBook, dare, rivals } from './solo.js?v=2';
+import { call, flightStage, playStage, verdict, bookView, playBook, dare, rivals, dayOf, dayNow, nextFlight } from './solo.js?v=3';
 
 await setLang(firstLang(store.get('lang')));
 
@@ -186,25 +186,24 @@ after.viewTaken = () => say(t`Das Spiel ist in einem anderen Tab offen.`);
 const problem = code => `<p class="problem" id="${code}-problem" role="alert">${form.error?.code === code ? esc(form.error.text) : ''}</p>`;
 const invalid = code => (form.error?.code === code ? 'aria-invalid="true"' : '') + ` aria-describedby="${code}-problem"`;
 function viewHome() {
-  const open = store.get('host');
-  return `<div class="langs">${langMenu()}</div><header class="title"><h1>${logoSvg()}</h1><p>${t`Das Schätzspiel für die ganze Familie`}</p></header>
+  const open = store.get('host'), day = dayNow(), run = today();
+  return `<div class="langs">${langMenu()}</div><header class="title"><h1>${logoSvg()}</h1><p>${t`Schätz die Zahl. Je näher du dran bist, desto höher fliegst du.`}</p></header>
     <div class="doors">
+      <section class="card daily">
+        <h2>${t`Flug des Tages #${day}`}</h2>
+        ${run?.score != null ? `<p>${t`Du bist ${`<b class="num">${metres(run.score)}</b>`} hoch geflogen.`} <span class="soft">${nextFlight()}</span></p>` : `<p class="soft">${t`Sieben Fragen, heute für alle auf der Welt dieselben.`}</p>`}
+        <button type="button" class="go wide sun" data-do="daily">${run ? run.score != null ? t`Ergebnis ansehen` : t`Weiterfliegen` : t`Losfliegen`}</button>
+        <button type="button" class="second" data-do="solo">${t`Andere Fragen fliegen`}</button>
+      </section>
       <form id="join" class="card" novalidate>
         ${form.note ? `<p class="note">${esc(form.note)}</p>` : ''}
-        <h2><label for="pin">${t`Mitspielen`}</label></h2>
-        <input id="pin" class="mono" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="go" placeholder="${t`Spiel-PIN`}" value="${esc(form.pin)}" ${invalid('pin')}>${problem('pin')}
-        <button class="go wide">${t`Los geht’s`}</button>
-        <p class="soft">${t`Die PIN steht auf dem großen Bildschirm.`}</p>
+        <h2><label for="pin">${t`Mit PIN mitspielen`}</label></h2>
+        <div class="pinrow"><input id="pin" class="mono" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="go" placeholder="${t`Spiel-PIN`}" value="${esc(form.pin)}" ${invalid('pin')}><button class="go">${t`Los`}</button></div>${problem('pin')}
       </form>
       <section class="card">
-        <h2>${t`Alleine spielen`}</h2>
-        <p class="soft">${t`Sieben Fragen, direkt hier. Danach forderst du Freunde mit denselben Fragen heraus.`}</p>
-        <button type="button" class="go wide" data-do="solo">${t`Alleine losfliegen`}</button>
-      </section>
-      <section class="card">
-        <h2>${t`Neues Spiel`}</h2>
+        <h2>${t`Mit Familie und Freunden`}</h2>
         <p class="soft">${t`Öffne das hier am Fernseher oder Laptop. Alle anderen spielen mit dem Handy mit.`}</p>
-        <a class="go wide sun" href="./host.html?neu">${t`Neues Spiel starten`}</a>
+        <a class="second" href="./host.html?neu">${t`Neues Spiel starten`}</a>
         ${open?.pin ? `<a class="second" href="./host.html">${t`Zurück zu Spiel ${esc(open.pin)}`}</a>` : ''}
       </section>
     </div><p class="hobby">${t`Ein kostenloses Hobbyprojekt, ohne Werbung und ohne Anmeldung.`}</p>`;
@@ -222,7 +221,7 @@ function viewJoin() {
 }
 after.viewJoin = () => { if (seenHome) $('#name').focus(); };
 let seenHome = false;
-after.viewHome = () => { seenHome = true; };
+after.viewHome = () => { seenHome = true; loadSound(); };
 function fail(code, text) {
   form.error = { code, text };
   for (const c of ['pin', 'name']) {
@@ -236,7 +235,7 @@ function fail(code, text) {
 app.addEventListener('submit', e => {
   e.preventDefault();
   if (waitingFor) return;
-  if (solo) return soloStart();
+  if (solo) return solo.view === 'book' ? soloName() : soloStart();
   if ($('#pin')) {
     form.pin = digits($('#pin').value, 6);
     if (form.pin.length !== 6) return fail('pin', t`Die PIN hat 6 Ziffern.`);
@@ -246,7 +245,7 @@ app.addEventListener('submit', e => {
     store.set('name', form.name);
   }
   waitingFor = 'pin';
-  $('button.go').textContent = t`Prüfe PIN…`;
+  $('#join .go').textContent = $('#pin') ? '…' : t`Prüfe PIN…`;
   askPin(); // ohne Verbindung holt onOpen das nach
 });
 app.addEventListener('change', async e => {
@@ -319,11 +318,11 @@ app.addEventListener('keydown', e => {
 
 const actions = {
   reload: () => location.reload(),
-  back() { if (editing) editing = null; else if (solo) solo.view = 'start'; else { local = 'join'; waitingFor = null; } render(); },
+  back() { if (editing) editing = null; else if (solo) solo.view = solo.book ? 'book' : 'start'; else { local = 'join'; waitingFor = null; } render(); },
   home() { form.pin = ''; form.error = null; form.note = ''; waitingFor = null; local = 'home'; render(); $('#pin').focus(); },
   dice() { const r = randomAvatar(); if (editing) editing = r; else avatar = r; drawPreview(); drawTab(); },
   fly(b) {
-    if (solo) { store.set('avatar', avatar); solo.view = 'start'; return render(); }
+    if (solo) { store.set('avatar', avatar); solo.view = solo.book ? 'book' : 'start'; return render(); }
     if (editing) { finishEdit(); return render(); }
     if (waitingFor) return;
     store.set('avatar', avatar);
@@ -334,10 +333,11 @@ const actions = {
   leave() { net.send({ t: 'leave' }); dropSession(); },
   // Am Ende nur die Seite verlassen: So bleibt man auf dem Siegertreppchen stehen.
   other() { store.set('session', null); location.href = './'; },
-  out() { if (solo) { if (confirm(t`Flug abbrechen? Dann zählt er nicht.`)) actions.soloHome(); return; } if (confirm(t`Spiel verlassen? Mit PIN und demselben Namen kommst du zurück.`)) actions.other(); },
+  out() { if (solo) { if (confirm(dayOf(solo.code) ? t`Flug unterbrechen? Du kannst heute noch weiterfliegen, aber die Zeit für diese Frage läuft.` : t`Flug abbrechen? Dann zählt er nicht.`)) actions.soloHome(); return; } if (confirm(t`Spiel verlassen? Mit PIN und demselben Namen kommst du zurück.`)) actions.other(); },
   submit: () => submitGuess(),
   solo: () => openSolo(),
-  soloLook() { form.name = $('#name').value; solo.view = 'build'; render(); },
+  daily() { const run = today(); soloOff(); openSolo(run?.code ?? 'heute', true); },
+  soloLook() { if ($('#name')) form.name = $('#name').value; solo.view = 'build'; render(); },
   soloNext: () => soloNext(),
   soloAgain() { soloOff(); openSolo(); },
   soloHome() { soloOff(); local = 'home'; history.replaceState(null, '', location.pathname); render(); },
@@ -576,17 +576,22 @@ const muteIcon = () => `<svg viewBox="0 0 24 24" width="22" height="22" fill="no
 const muteButton = () => `<button type="button" class="mute" data-do="mute" aria-label="${t`Ton`}" aria-pressed="${!sound?.muted}">${muteIcon()}</button>`;
 const remember = () => { try { solo?.run && !solo.book ? sessionStorage.setItem('schaetzflug.solo', solo.run) : sessionStorage.removeItem('schaetzflug.solo'); } catch { /* privater Modus */ } };
 const flown = () => store.get('flown', {}); // Flug-Code -> eigener Lauf, damit jeder einen Flug nur einmal fliegt
+/** Heutiger Flug auf diesem Gerät: { code, run, score }, score fehlt, solange er läuft. */
+const today = () => { const d = store.get('daily'); return d && dayOf(d.code) === dayNow() ? d : null; };
+const loadSound = () => import('./sound.js').then(x => { sound = x.sound; }).catch(() => {});
 function soloOff() { clearTimeout(solo?.timer); sound?.music(null); solo = null; state = null; screen = ''; remember(); }
-async function openSolo(code) {
-  solo = { view: 'start', code, run: uuid() }; screen = ''; form.error = null;
-  import('./sound.js').then(x => { sound = x.sound; }).catch(() => {});
-  if (!code) return render();
-  const mine = flown()[code]; solo.view = 'wait'; render();
+/** Ohne Code: neue Fragen. Mit now geht es sofort los, sonst (Link von Freunden) erst nach der Startkarte. */
+async function openSolo(code, now = !code) {
+  const mine = flown()[code] ?? (today()?.code === code ? today().run : null);
+  solo = { view: 'wait', code, run: mine ?? uuid() }; screen = ''; form.error = null;
+  if (!sound) loadSound();
+  if (mine) return soloNext(); // läuft weiter oder zeigt das Flugbuch
+  if (now) return soloStart();
+  render();
   const me = solo;
   try {
-    if (mine) { const b = await call({ t: 'soloBook', run: mine }); if (solo !== me) return; if (b.t === 'soloBook') return showBook(b); }
     const m = await call({ t: 'soloInfo', code }); if (solo !== me) return;
-    if (m.t === 'error') { solo.code = undefined; form.error = { code: 'name', text: serverText(m.text) }; } else solo.top = m.top;
+    if (m.t === 'error') { solo.code = undefined; form.error = { code: 'solo', text: serverText(m.text) }; } else { solo.top = m.top; solo.code = m.code; }
   } catch { /* ohne Rangliste geht es auch */ }
   solo.view = 'start'; render();
 }
@@ -598,28 +603,43 @@ function pickSolo() {
   return solo.sending ? [at + ':sent', viewSoloWait] : state.q.o ? [at + ':pick', viewPick] : [at + ':ask', viewAsk, showGuess];
 }
 function viewSoloStart() {
-  const best = solo.top?.[0];
+  const best = solo.top?.[0], day = dayOf(solo.code);
   return `<form id="join" novalidate>${pass(`<div class="mine small"><div class="bob">${planeSvg(avatar)}</div></div>
-      <h1>${best ? t`${esc(best.name)} ist ${metres(best.score)} hoch geflogen. Schaffst du mehr?` : t`Alleine spielen`}</h1><p class="soft">${t`Sieben Fragen. Je näher du dran bist und je schneller du tippst, desto höher fliegst du.`}</p>${solo.top ? rivals(solo.top) : ''}`, `
-      <label for="name">${t`Dein Name`}</label><input id="name" maxlength="14" autocomplete="nickname" autocapitalize="words" spellcheck="false" enterkeyhint="go" value="${esc(form.name)}" ${invalid('name')}>${problem('name')}
-      <button class="go wide">${t`Losfliegen`}</button><button type="button" class="second" data-do="soloLook">${t`Figur ändern`}</button>`)}
+      ${day ? `<p class="soft">${t`Flug des Tages #${day}`}</p>` : ''}<h1>${best ? t`${esc(best.name)} ist ${metres(best.score)} hoch geflogen. Schaffst du mehr?` : t`Schätz die Zahl`}</h1><p class="soft">${t`Sieben Fragen. Je näher du dran bist und je schneller du tippst, desto höher fliegst du.`}</p>${solo.top ? rivals(solo.top) : ''}`, `
+      ${problem('solo')}<button class="go wide">${t`Losfliegen`}</button><button type="button" class="second" data-do="soloLook">${t`Figur ändern`}</button>`)}
     <button type="button" class="quiet" data-do="soloHome">${t`Zur Startseite`}</button></form>`;
 }
 function viewSoloWait() { return `<div class="card center"><div class="mine small"><div class="bob">${planeSvg(avatar)}</div></div><p>${t`Verbinde…`}</p></div>`; }
 function viewSoloLost() { return `<div class="card center"><h1>${t`Keine Verbindung`}</h1><p>${t`Dein Flug ist gespeichert. Prüf dein Netz und mach dann weiter.`}</p><button class="go wide" data-do="soloNext">${t`Weiterfliegen`}</button></div>`; }
 async function soloStart() {
-  form.name = $('#name').value.replace(/\s+/g, ' ').trim();
-  if (!form.name) return fail('name', t`Gib noch deinen Namen ein.`);
-  store.set('name', form.name); store.set('avatar', avatar); form.error = null;
+  store.set('avatar', avatar); form.error = null;
   sound?.unlock();
   const me = solo; solo.view = 'wait'; render();
   let m; try { m = await call({ t: 'soloStart', run: solo.run, code: solo.code, name: form.name, av: avatar, seen: store.get('seen', []) }); } catch { /* unten */ }
   if (solo !== me) return;
   if (!m || m.t === 'error') {
-    form.error = { code: 'name', text: m ? serverText(m.text) || t`Das hat nicht geklappt. Versuch es noch mal.` : t`Keine Verbindung` }; if (m?.code === 'flight') { solo.code = undefined; solo.top = null; }
+    form.error = { code: 'solo', text: m ? serverText(m.text) || t`Das hat nicht geklappt. Versuch es noch mal.` : t`Keine Verbindung` }; if (m?.code === 'flight') { solo.code = undefined; solo.top = null; }
     solo.view = 'start'; return render();
   }
+  solo.code = m.code;
+  if (dayOf(m.code)) { // Flug des Tages: jeder nur einmal, auch nach einer Unterbrechung
+    const old = flown()[m.code] ?? (store.get('daily')?.code === m.code ? store.get('daily').run : null);
+    if (old) solo.run = old; else store.set('daily', { code: m.code, run: solo.run });
+  }
   remember(); soloNext();
+}
+/** Name für die Rangliste, erst nach dem Flug. */
+async function soloName() {
+  form.name = $('#name').value.replace(/\s+/g, ' ').trim();
+  if (!form.name) return fail('name', t`Gib noch deinen Namen ein.`);
+  if (solo.busy) return;
+  store.set('name', form.name); form.error = null;
+  const me = solo; solo.busy = true; $('#join .go').disabled = true;
+  let m; try { m = await call({ t: 'soloName', run: solo.run, name: form.name, av: avatar }); } catch { /* unten */ }
+  if (solo !== me) return;
+  solo.busy = false; if ($('#join .go')) $('#join .go').disabled = false;
+  if (m?.t !== 'soloBook') return fail('name', m ? serverText(m.text) || t`Das hat nicht geklappt. Versuch es noch mal.` : t`Keine Verbindung`);
+  const at = app.scrollTop; showBook(m, true); app.scrollTop = at; $('.mates')?.scrollIntoView({ block: 'nearest' }); say(t`Du stehst in der Rangliste.`);
 }
 async function soloNext() {
   if (solo.busy) return;
@@ -630,7 +650,12 @@ async function soloNext() {
   solo.busy = false;
   if (!m) { state = null; solo.view = 'lost'; return render(); }
   if (m.t === 'soloBook') return showBook(m);
-  if (m.t !== 'soloNext') { soloOff(); await openSolo(); form.error = { code: 'name', text: serverText(m.text) }; screen = ''; return render(); }
+  if (m.t !== 'soloNext') { // Flug ist weg: nicht noch einmal versuchen
+    if (store.get('daily')?.run === solo.run) store.set('daily', null);
+    const { [solo.code]: gone, ...rest } = flown(); store.set('flown', rest);
+    soloOff(); solo = { view: 'start', run: uuid() }; form.error = { code: 'solo', text: serverText(m.text) }; return render();
+  }
+  solo.code = m.code;
   const q = localQ(m.q); solo.sending = false; input = noInput(m.round);
   const base = { round: m.round, rounds: m.rounds, double: m.double, q: { ...q, pick: !!q.o }, me: 'me', guess: null, settings: { lang }, players: [{ id: 'me', name: form.name, av: avatar, score: m.score, prev: m.score, on: true }] };
   const seen = store.get('seen', []); if (!seen.includes(m.q.id)) store.set('seen', [...seen, m.q.id].slice(-600));
@@ -658,17 +683,24 @@ after.viewSoloResult = async () => {
   $('.late').classList.remove('late'); $('#total').textContent = metres(state.score); $('.pass .go').focus({ preventScroll: true });
   say(`${t`Richtig ist`} ${num(q.a, q.year)} ${q.u}. +${metres(r.points)}.`);
 };
-function showBook(b) {
-  state = null; solo.view = 'book'; solo.book = { ...b, list: b.list.map(localQ) }; screen = '';
+function showBook(b, quiet = false) {
+  state = null; solo.view = 'book'; solo.code = b.code; solo.quiet = quiet; solo.book = { ...b, list: b.list.map(localQ) }; screen = '';
   store.set('flown', Object.fromEntries([...Object.entries(flown()).filter(([c]) => c !== b.code), [b.code, flown()[b.code] ?? solo.run]].slice(-40)));
+  if (dayOf(b.code) === dayNow()) store.set('daily', { code: b.code, run: solo.run, score: b.score });
   remember(); history.replaceState(null, '', '?flug=' + b.code); render();
 }
-function viewSoloBook() { return bookView(solo.book); }
-after.viewSoloBook = () => { playBook(solo.book, sound); say(t`Du bist ${metres(solo.book.score)} hoch geflogen.`); };
+function viewSoloBook() {
+  const b = solo.book, mine = b.name ? {} : { av: avatar }, fresh = today()?.score == null;
+  const ask = b.name ? '' : `<form id="join" class="sign" novalidate><label for="name">${t`Trag dich in die Rangliste ein`}</label>
+    <div class="pinrow"><input id="name" maxlength="14" autocomplete="nickname" autocapitalize="words" spellcheck="false" enterkeyhint="go" placeholder="${t`Dein Name`}" value="${esc(form.name)}" ${invalid('name')}><button class="go">${t`Eintragen`}</button></div>${problem('name')}
+    <button type="button" class="second" data-do="soloLook">${t`Figur ändern`}</button></form>`;
+  return bookView({ ...b, ...mine, top: b.top.map(p => (p.me ? { ...p, ...mine } : p)) }, ask, fresh);
+}
+after.viewSoloBook = () => { if (solo.quiet) return; solo.quiet = true; playBook(solo.book, sound); say(t`Du bist ${metres(solo.book.score)} hoch geflogen.`); };
 
-const urlFlight = /^[\w-]{4,12}$/.exec(new URLSearchParams(location.search).get('flug') ?? '')?.[0];
+const urlFlight = /^(T\d{1,6}|[\w-]{4,12})$/.exec(new URLSearchParams(location.search).get('flug') ?? '')?.[0];
 let kept = null; try { kept = sessionStorage.getItem('schaetzflug.solo'); } catch { /* privater Modus */ }
-if (kept && !urlPin) { solo = { view: 'wait', run: kept }; import('./sound.js').then(x => { sound = x.sound; }).catch(() => {}); soloNext(); }
+if (kept && !urlPin) { solo = { view: 'wait', run: kept }; loadSound(); soloNext(); }
 else if (urlFlight && !urlPin) openSolo(urlFlight);
 else render();
 

@@ -37,6 +37,7 @@ create table schaetzflug.runs (
   created_at timestamptz not null default now(), finished_at timestamptz
 );
 create index runs_flight on schaetzflug.runs (flight);
+create index runs_best on schaetzflug.runs (flight, score desc, finished_at) where finished_at is not null;
 create index runs_score on schaetzflug.runs (score) where finished_at is not null;
 create index flights_created on schaetzflug.flights (created_at);
 alter table schaetzflug.flights enable row level security;
@@ -235,19 +236,34 @@ create function schaetzflug.err(code text, txt text) returns jsonb language sql 
 
 -- Alleine spielen. Der Schlüssel des Laufs (run) kommt vom Gerät, jede Nachricht darf doppelt ankommen.
 create function schaetzflug.mates(c text, mine uuid) returns jsonb language sql stable set search_path = '' as $$
-  select coalesce(jsonb_agg(jsonb_build_object('name', name, 'av', av, 'score', score, 'place', place, 'me', id is not distinct from mine) order by place, finished_at), '[]') from (
-    select *, rank() over (order by score desc) place, row_number() over (order by score desc, finished_at) rn from schaetzflug.runs where flight = c and finished_at is not null) t
-  where rn <= 20 or id = mine
+  with best as (select * from schaetzflug.runs where flight = c and finished_at is not null and name <> '' order by score desc, finished_at limit 20),
+  t as (
+    select id, name, av, score, finished_at, rank() over (order by score desc) place from best
+    union all
+    select u.id, u.name, u.av, u.score, u.finished_at, 1 + (select count(*) from schaetzflug.runs o where o.flight = c and o.finished_at is not null and o.name <> '' and o.score > u.score)
+    from schaetzflug.runs u where u.id = mine and u.flight = c and u.finished_at is not null and u.id not in (select id from best))
+  select coalesce(jsonb_agg(jsonb_build_object('name', name, 'av', av, 'score', score, 'place', place, 'me', id is not distinct from mine) order by place, finished_at), '[]') from t
+$$;
+
+-- Grober Filter für die weltweite Rangliste. Ziffern und Akzente werden vorher zu Buchstaben.
+create function schaetzflug.rude(s text) returns boolean language sql immutable set search_path = '' as $$
+  select regexp_replace(translate(lower(s), '013457@$!éèêáàâäíìóòôöúùûüç', 'oieastasieeeaaaaiioooouuuuc'), '[^a-z]', '', 'g')
+    ~ 'nigg(er|a)|neger|hitler|siegheil|nazis?$|holocaust|fuck|fick|fotze|huren|nutte|wichs|arschl|schwuchtel|kanake|cunt|faggot|bitch|whore|slut|pussy|penis|vagina|porn|hijodep|mierda|pendejo|maricon|putain|salope|encule|connard|cazzo|stronz|vaffan|puttana|caralho|buceta|porra|viado|kkk'
+$$;
+
+create function schaetzflug.steps(o jsonb) returns jsonb language sql immutable set search_path = '' as $$
+  select jsonb_agg(coalesce((o->>b::text)::int, 0) order by b) from generate_series(0, 18) b
 $$;
 
 create function schaetzflug.solo(m jsonb) returns jsonb language plpgsql set search_path = '' as $$
 declare
+  -- Flug des Tages: für alle derselbe, Wechsel um Mitternacht UTC. T1 war am 25.12.2026.
+  today int := (now() at time zone 'utc')::date - date '2026-12-24'; want text := case when m->>'code' = 'heute' then 'T' || today else m->>'code' end; daily boolean; dist jsonb;
   t text := m->>'t'; f schaetzflug.flights; u schaetzflug.runs; r schaetzflug.rooms; q jsonb; x jsonb; g numeric; n int; c int; dur int; ms int; dbl boolean; nm text; key uuid;
 begin
   if t = 'soloInfo' then
-    select * into f from schaetzflug.flights where code = m->>'code';
-    if not found then return schaetzflug.err('flight', 'Diesen Flug gibt es nicht mehr. Starte einfach einen neuen.'); end if;
-    return jsonb_build_array(jsonb_build_object('t', 'soloInfo', 'code', f.code, 'top', schaetzflug.mates(f.code, null)));
+    if want is distinct from 'T' || today and not exists (select from schaetzflug.flights where code = want) then return schaetzflug.err('flight', 'Diesen Flug gibt es nicht mehr. Starte einfach einen neuen.'); end if;
+    return jsonb_build_array(jsonb_build_object('t', 'soloInfo', 'code', want, 'today', today, 'top', schaetzflug.mates(want, null)));
   end if;
   key := (m->>'run')::uuid;
   if key is null then return schaetzflug.err('bad', ''); end if;
@@ -255,13 +271,21 @@ begin
   if t = 'soloStart' then
     select * into u from schaetzflug.runs where id = key;
     if not found then
-      nm := schaetzflug.clean(m->>'name', 14);
-      if nm = '' then return schaetzflug.err('name', 'Gib noch deinen Namen ein.'); end if;
+      nm := schaetzflug.clean(m->>'name', 14); -- darf leer sein, gefragt wird erst im Flugbuch
+      if schaetzflug.rude(nm) then nm := ''; end if;
       delete from schaetzflug.flights where created_at < now() - interval '90 days';
-      if m->>'code' is not null then
-        select * into f from schaetzflug.flights where code = m->>'code';
-        if not found then return schaetzflug.err('flight', 'Diesen Flug gibt es nicht mehr. Starte einfach einen neuen.'); end if;
-        if (select count(*) from schaetzflug.runs where flight = f.code) >= 5000 then return schaetzflug.err('busy', 'Gerade starten sehr viele Spiele. Versuch es in ein paar Minuten noch mal.'); end if;
+      if want is not null then
+        select * into f from schaetzflug.flights where code = want;
+        if not found and want = 'T' || today then
+          r.settings := '{"rounds":7,"seconds":45,"cats":[],"mode":"mix","lang":"en"}'; r.custom := '[]';
+          r := schaetzflug.apply_settings(r, '{"cats":[]}');
+          r.seen := array(select q2->>'id' from schaetzflug.flights l, jsonb_array_elements(l.list) q2 where l.code ~ '^T[0-9]{1,6}$' and l.created_at > now() - interval '45 days');
+          r := schaetzflug.pick(r);
+          insert into schaetzflug.flights (code, list) values (want, r.list) on conflict do nothing;
+          select * into f from schaetzflug.flights where code = want;
+        end if;
+        if f.code is null then return schaetzflug.err('flight', 'Diesen Flug gibt es nicht mehr. Starte einfach einen neuen.'); end if;
+        if (select count(*) from schaetzflug.runs where flight = f.code) >= (case when f.code ~ '^T[0-9]{1,6}$' then 200000 else 5000 end) then return schaetzflug.err('busy', 'Gerade starten sehr viele Spiele. Versuch es in ein paar Minuten noch mal.'); end if;
       else
         if (select count(*) from schaetzflug.flights where created_at > now() - interval '1 hour') >= 2000 then return schaetzflug.err('busy', 'Gerade starten sehr viele Spiele. Versuch es in ein paar Minuten noch mal.'); end if;
         -- "en" lässt Fragen weg, die es nur auf Deutsch gibt: So kann jeder denselben Flug in seiner Sprache spielen.
@@ -282,7 +306,15 @@ begin
   select * into u from schaetzflug.runs where id = key for update;
   if not found then return schaetzflug.err('flight', 'Diesen Flug gibt es nicht mehr. Starte einfach einen neuen.'); end if;
   select * into f from schaetzflug.flights where code = u.flight;
-  n := jsonb_array_length(f.list); c := jsonb_array_length(u.answers);
+  n := jsonb_array_length(f.list); c := jsonb_array_length(u.answers); daily := f.code ~ '^T[0-9]{1,6}$';
+
+  if t = 'soloName' and c = n then
+    nm := schaetzflug.clean(m->>'name', 14);
+    if nm = '' then return schaetzflug.err('name', 'Gib noch deinen Namen ein.'); end if;
+    if schaetzflug.rude(nm) then return schaetzflug.err('name', 'Nimm bitte einen anderen Namen.'); end if;
+    update schaetzflug.runs set name = nm, av = schaetzflug.avatar(m->'av') where id = u.id returning * into u;
+    t := 'soloBook';
+  end if;
 
   if t = 'soloTip' and m->>'round' = u.round::text then
     q := f.list->(u.round - 1); dbl := u.round = n;
@@ -315,11 +347,15 @@ begin
   end if;
 
   if t in ('soloNext', 'soloBook') and c = n then
-    return jsonb_build_array(jsonb_build_object('t', 'soloBook', 'code', f.code, 'score', u.score, 'name', u.name, 'av', u.av, 'list', f.list, 'answers', u.answers, 'top', schaetzflug.mates(f.code, u.id),
-      -- Verteilung aller Flüge in Stufen von 500 m
-      'all', (select jsonb_build_object('n', count(*), 'below', count(*) filter (where o.score < u.score),
-          'steps', (select jsonb_agg((select count(*) from schaetzflug.runs z where z.finished_at is not null and least(18, z.score / 500) = b) order by b) from generate_series(0, 18) b))
-        from schaetzflug.runs o where o.finished_at is not null and o.id <> u.id)));
+    -- Verteilung in Stufen von 500 m: beim Flug des Tages nur dieser, sonst alle Flüge
+    if daily then
+      select jsonb_build_object('n', sum(k) - 1, 'below', sum(b), 'steps', schaetzflug.steps(jsonb_object_agg(s, k))) into dist
+      from (select least(18, score / 500) s, count(*) k, count(*) filter (where score < u.score) b from schaetzflug.runs where flight = f.code and finished_at is not null group by 1) z;
+    else
+      select jsonb_build_object('n', sum(k) - 1, 'below', sum(b), 'steps', schaetzflug.steps(jsonb_object_agg(s, k))) into dist
+      from (select least(18, score / 500) s, count(*) k, count(*) filter (where score < u.score) b from schaetzflug.runs where finished_at is not null group by 1) z;
+    end if;
+    return jsonb_build_array(jsonb_build_object('t', 'soloBook', 'code', f.code, 'today', today, 'score', u.score, 'name', u.name, 'av', u.av, 'list', f.list, 'answers', u.answers, 'top', schaetzflug.mates(f.code, u.id), 'all', dist));
   end if;
   return schaetzflug.err('bad', '');
 end $$;

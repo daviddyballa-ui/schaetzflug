@@ -234,8 +234,29 @@ test('Alleine: sieben Fragen, nichts verraten, doppelte Nachrichten zählen einm
   assert.equal((await solo('soloBook', { run: id(1) })).all.below, 1);
   assert.equal((await solo('soloInfo', { code: one.code })).top.length, 2);
   assert.equal((await solo('soloInfo', { code: 'nix' })).code, 'flight'); assert.equal((await solo('soloStart', { run: id(3), code: 'nix', name: 'A' })).code, 'flight');
-  assert.equal((await solo('soloNext', { run: id(4) })).code, 'flight'); assert.equal((await solo('soloNext', {})).code, 'bad'); assert.equal((await solo('soloStart', { run: id(5), name: ' ' })).code, 'name');
+  assert.equal((await solo('soloNext', { run: id(4) })).code, 'flight'); assert.equal((await solo('soloNext', {})).code, 'bad'); assert.ok((await solo('soloStart', { run: id(5), name: ' ' })).code.length === 8);
   await solo('soloStart', { run: id(6), name: 'Zu spät' }); const a = await solo('soloNext', { run: id(6) });
   await q(`update schaetzflug.runs set since = since - interval '2 minutes' where id = $1`, [id(6)]);
   assert.equal((await solo('soloTip', { run: id(6), round: 1, guess: questions.find(y => y.q === a.q.q).a })).r.points, 0);
+});
+
+test('Flug des Tages: für alle gleich, Name erst am Ende', async () => {
+  const id = n => `33333333-3333-4333-8333-33333333333${n}`, solo = async (t, x) => (await call({ t, ...x }))[0], ids = [];
+  const info = await solo('soloInfo', { code: 'heute' }); assert.match(info.code, /^T\d+$/); assert.equal(info.code, 'T' + info.today); assert.deepEqual(info.top, []);
+  for (const n of [1, 2]) {
+    assert.equal((await solo('soloStart', { run: id(n), code: n === 1 ? 'heute' : info.code, av: {} })).code, info.code);
+    assert.equal((await solo('soloName', { run: id(n), name: 'Zu früh' })).code, 'bad'); const mine = [];
+    for (let k = 1; k <= 7; k++) { mine.push((await solo('soloNext', { run: id(n) })).q.id); await solo('soloTip', { run: id(n), round: k, guess: null }); }
+    ids.push(mine);
+  }
+  assert.deepEqual(ids[0], ids[1]);
+  const b = await solo('soloBook', { run: id(1) }); assert.equal(b.name, ''); assert.deepEqual(b.top.map(x => x.me), [true]); assert.equal(b.all.n, 1); assert.equal(b.all.steps[0], 2); assert.equal(b.all.steps.length, 19);
+  assert.deepEqual((await solo('soloInfo', { code: 'heute' })).top, []);
+  assert.equal((await solo('soloName', { run: id(1), name: ' ' })).code, 'name');
+  for (const name of ['F1ck dich', 'H.i.t.l.e.r', 'fück you!', 'NAZI']) assert.equal((await solo('soloName', { run: id(1), name })).code, 'name', name);
+  for (const name of ['Nazim', 'Renée', 'Opa Horst', 'Nigel 7']) assert.equal((await solo('soloName', { run: id(2), name })).name, name);
+  await db.query("update schaetzflug.runs set name = '' where id = $1", [id(2)]);
+  const named = await solo('soloName', { run: id(1), name: ' Kyla ', av: { hat: 3 } }); assert.deepEqual([named.t, named.name, named.av.hat], ['soloBook', 'Kyla', 3]);
+  assert.deepEqual((await solo('soloInfo', { code: info.code })).top.map(x => x.name), ['Kyla']);
+  assert.equal((await solo('soloInfo', { code: 'T' + (info.today + 1) })).code, 'flight'); assert.equal((await solo('soloStart', { run: id(3), code: 'T' + (info.today + 1) })).code, 'flight');
 });

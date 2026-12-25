@@ -105,16 +105,35 @@ function route(b) {
     ${ps.slice(1, -1).map(([a, c], i) => `<circle cx="${a}" cy="${c}" r="9" fill="${TIER[b.answers[i].tier] ?? '#8a96b0'}" stroke="#fff" stroke-width="4"/>`).join('')}</svg><div class="tip" style="left:${ex / 6}%;top:${ey / 2.1}%">${planeSvg(b.av)}</div></div>
     <ol class="marks">${b.answers.map((r, i) => `<li><span class="sr">${t`Frage ${i + 1} von ${n}`}</span>${mark(r)}<b class="num">+${number(r.points)}</b></li>`).join('')}</ol>`;
 }
-export function bookView(b) {
+/** Nummer des Flugs des Tages, sonst null. Der Tag wechselt für alle um Mitternacht UTC. */
+export const dayOf = code => (/^T\d+$/.test(code ?? '') ? +code.slice(1) : null);
+export const dayNow = () => Math.floor(Date.now() / 864e5) - 20811; // Tag 1 = 25.12.2026
+export function nextFlight() {
+  const min = Math.max(1, Math.ceil((864e5 - Date.now() % 864e5) / 6e4)), h = Math.floor(min / 60);
+  return h ? t`Nächster Flug in ${h} Std. ${min % 60} Min.` : t`Nächster Flug in ${min} Min.`;
+}
+/** Ergebnis zum Posten: in Worten, damit es jeder versteht. Verrät keine Antworten. */
+function tally(b) {
+  const n = (...x) => b.answers.filter(r => x.includes(r.tier)).length, hit = n('exakt', 'richtig'), near = n('landung', 'kurs'), off = b.answers.length - hit - near;
+  return [hit && `🎯 ${t`${hit} × genau richtig`}`, near && `👍 ${t`${near} × nah dran`}`, off && `❌ ${t`${off} × daneben`}`].filter(Boolean);
+}
+const post = b => `✈️ Guessflight${dayOf(b.code) ? ' #' + dayOf(b.code) : ''}: ${m0(b.score)}\n${tally(b).join('\n')}\n${t`Kommst du höher?`}`;
+const SHARE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7.500 7.500L12 3l4.500 4.500M5 12v7.500h14V12"/></svg>';
+/** nameForm: Formular für die Rangliste, solange der Flug noch keinen Namen hat. fresh: Der heutige Flug ist noch offen. */
+export function bookView(b, nameForm, fresh) {
   const z = ZONES.findLastIndex(([from]) => b.score >= from), up = ZONES[z + 1], best = b.answers.reduce((a, r, i) => (r.points > (b.answers[a]?.points ?? 0) ? i : a), -1);
   const pct = Math.round(b.all.below / Math.max(1, b.all.n) * 100), me = b.top.find(x => x.me), above = me && b.top.filter(x => x.score > me.score).at(-1);
-  return `<article class="card book"><p class="soft over">${t`Flugbuch von ${esc(b.name)}`}</p><h1 class="alt num" style="--n:${m0(b.score).length}"><span id="alt">${number(b.score)}</span><small>m</small></h1>
+  return `<article class="card book"><p class="soft over">${dayOf(b.code) ? t`Flug des Tages #${dayOf(b.code)}` : b.name ? t`Flugbuch von ${esc(b.name)}` : t`Dein Flugbuch`}</p><h1 class="alt num" style="--n:${m0(b.score).length}"><span id="alt">${number(b.score)}</span><small>m</small></h1>
     <p><b>${t(ZONES[z][1])}</b>${up ? ` · <span class="soft">${t`noch ${m0(up[0] - b.score)} bis: ${t(up[1])}`}</span>` : ''}</p>${scale(b)}
-    ${b.all.n >= 20 ? `<h2 class="beat">${t`Du warst besser als ${pct} % aller Flüge`}</h2>` : ''}
-    ${best >= 0 ? `<p class="soft">${t`Beste Runde: Frage ${best + 1} mit +${m0(b.answers[best].points)}`}</p>` : ''}${route(b)}
-    ${b.top.length > 1 ? `<section><h2>${t`Wer diesen Flug geflogen ist`}</h2>${above ? `<p class="soft">${t`Noch ${`<b>${m0(above.score - me.score + 1)}</b>`} mehr, und du wärst vor ${esc(above.name)}.`}</p>` : ''}<ol class="mates">${b.top.map(p => `<li class="${p.me ? 'me' : ''}"><span class="num">${p.place}</span>${headSvg(p.av)}<span class="nm">${esc(p.name)}</span><b class="num">${m0(p.score)}</b></li>`).join('')}</ol></section>` : ''}
-    <details><summary>${t`Alle Fragen ansehen`}</summary><ol class="asked">${b.list.map((q, i) => { const r = b.answers[i]; return `<li>${mark(r)}<div><p>${esc(q.q)}</p><p><b>${num(q.a, q.year)}${q.u ? ' ' + esc(q.u) : ''}</b> <span class="soft">${r.guess === undefined ? t`Ohne Tipp` : t`Dein Tipp: ${num(r.guess, q.year)}`}</span></p></div></li>`; }).join('')}</ol></details></article>
-    <button class="go wide" data-do="dare"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7.500 7.500L12 3l4.500 4.500M5 12v7.500h14V12"/></svg><span>${t`Freunde herausfordern`}</span></button><p class="linkbox" id="linkbox" hidden><input readonly aria-label="${t`Link zum Flug`}" value="${esc(dareUrl(b.code))}"></p>
+    ${b.all.n >= 20 ? `<h2 class="beat">${dayOf(b.code) ? t`Du warst besser als ${pct} % aller Mitspieler` : t`Du warst besser als ${pct} % aller Flüge`}</h2>` : ''}
+    ${best >= 0 ? `<p class="soft">${t`Beste Runde: Frage ${best + 1} mit +${m0(b.answers[best].points)}`}</p>` : ''}${route(b)}</article>
+    <section class="card share"><p class="post">${esc(post(b))}</p><button class="go wide" data-do="dare">${SHARE}<span>${t`Ergebnis teilen`}</span></button>
+      <a class="second" target="_blank" rel="noopener" href="https://x.com/intent/post?text=${encodeURIComponent(post(b) + '\n' + dareUrl(b.code))}">${t`Auf X posten`}</a>
+      <p class="linkbox" id="linkbox" hidden><textarea readonly rows="4" aria-label="${t`Text zum Teilen`}">${esc(post(b) + '\n' + dareUrl(b.code))}</textarea></p>
+      ${dayOf(b.code) && !fresh ? `<p class="soft center">${nextFlight()}</p>` : ''}</section>
+    <section class="card book">${nameForm}${b.top.length > 1 ? `<section><h2>${t`Wer diesen Flug geflogen ist`}</h2>${above ? `<p class="soft">${t`Noch ${`<b>${m0(above.score - me.score + 1)}</b>`} mehr, und du wärst vor ${esc(above.name)}.`}</p>` : ''}<ol class="mates">${b.top.filter((p, i) => i < 10 || p.me).map(p => `<li class="${p.me ? 'me' : ''}"><span class="num">${p.place}</span>${headSvg(p.av)}<span class="nm">${p.name ? esc(p.name) : t`Du`}</span><b class="num">${m0(p.score)}</b></li>`).join('')}</ol></section>` : ''}
+    <details><summary>${t`Alle Fragen ansehen`}</summary><ol class="asked">${b.list.map((q, i) => { const r = b.answers[i]; return `<li>${mark(r)}<div><p>${esc(q.q)}</p><p><b>${num(q.a, q.year)}${q.u ? ' ' + esc(q.u) : ''}</b> <span class="soft">${r.guess === undefined ? t`Ohne Tipp` : t`Dein Tipp: ${num(r.guess, q.year)}`}</span></p></div></li>`; }).join('')}</ol></details></section>
+    ${fresh ? `<button class="go wide sun" data-do="daily">${t`Zum Flug des Tages`}</button>` : ''}
     <div class="row"><button class="second" data-do="soloAgain">${t`Neuer Flug`}</button><a class="second" href="./host.html?neu">${t`Mit allen zusammen`}</a></div><button type="button" class="quiet" data-do="soloHome">${t`Zur Startseite`}</button>`;
 }
 export function playBook(b, sound) {
@@ -127,11 +146,10 @@ export function playBook(b, sound) {
   $$('.route circle, .marks li').forEach((e, i) => e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250, delay: 200 + (i % 7) * 170, fill: 'backwards' }));
 }
 const dareUrl = code => `${BASE}?flug=${code}`;
-/** Teilen-Menü am Handy, sonst Link kopieren. Geht beides nicht, steht der Link zum Abschreiben da. */
+/** Teilen-Menü am Handy, sonst kopieren. Geht beides nicht, steht der Text zum Abschreiben da. */
 export async function dare(b, button) {
-  const url = dareUrl(b.code), text = t`Ich bin ${m0(b.score)} hoch geflogen. Schaffst du mehr? Gleiche Fragen, eigener Flug:`, label = $('span', button);
-  if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { return await navigator.share({ text, url }); } catch (e) { if (e.name === 'AbortError') return; } }
-  try { await navigator.clipboard.writeText(`${text} ${url}`); label.textContent = t`Link kopiert`; setTimeout(() => { label.textContent = t`Freunde herausfordern`; }, 2500); } catch { /* unten steht der Link */ }
-  const box = $('#linkbox'); box.hidden = false; $('input', box).select();
+  const text = post(b) + '\n' + dareUrl(b.code), label = $('span', button);
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { return await navigator.share({ text }); } catch (e) { if (e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(text); label.textContent = t`Kopiert`; setTimeout(() => { label.textContent = t`Ergebnis teilen`; }, 2500); } catch { const box = $('#linkbox'); box.hidden = false; $('textarea', box).select(); }
 }
 export const rivals = top => (top.length ? `<ol class="mates">${top.slice(0, 5).map(p => `<li><span class="num">${p.place}</span>${headSvg(p.av)}<span class="nm">${esc(p.name)}</span><b class="num">${m0(p.score)}</b></li>`).join('')}</ol>` : '');
