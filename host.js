@@ -4,6 +4,7 @@ import { createSky } from './sky.js';
 import { qrSvg } from './vendor.js';
 import { BASE } from './config.js';
 import { sound } from './sound.js';
+import { playCutscene } from './cine.js';
 
 const scene = $('#scene'), cine = $('#cine'), sky = createSky($('#sky'));
 let S = null, shown = '', cats = [], cleanup = [], own = store.get('own', []), roomKey = store.get('host');
@@ -54,7 +55,7 @@ function update(s) {
   const old = S; S = s;
   const key = s.phase + s.round;
   if (key !== shown) {
-    cleanup.forEach(f => f()); cleanup = []; skipCine = null; cine.hidden = true; cine.replaceChildren();
+    cleanup.forEach(f => f()); cleanup = []; skipCine = null;
     shown = key;
     $('#hud').hidden = false;
     $('#hudPin').textContent = s.pin; $('.hud-pin').hidden = s.phase === 'lobby';
@@ -294,73 +295,21 @@ async function showReveal(s) {
 
 // ---------- Cutscene: wer am nächsten dran war, fliegt durch den Ring mit der Zahl ----------
 function list(names) { return names.length < 2 ? names[0] : names.slice(0, -1).join(', ') + ' und ' + names.at(-1); }
-function cutscene(win, q) {
-  return new Promise(done => {
-    const heroes = win.slice(0, 3), n = heroes.length, exact = win[0].tier === 'exakt', W = innerWidth, H = innerHeight;
-    const names = win.length > 3 ? `${win.length} Leute` : list(win.map(w => esc(w.p.name)));
-    const many = win.length > 1;
-    const head = exact ? `${names} ${many ? 'treffen' : 'trifft'} genau!` : `${names} ${many ? 'sind' : 'ist'} am nächsten dran`;
-    const same = win.every(w => w.guess === win[0].guess);
-    const sub = exact ? `${esc(withUnit(q.a, q))} ist auf den Punkt richtig` : same ? `Tipp ${num(win[0].guess, q.year)}, das ist ${diffText(win[0], q)}` : `Nur ${num(Math.abs(win[0].diff), q.year)} daneben`;
-    const size = Math.min(W * .4, H * .66) * [1, .72, .58][n - 1];
-    const hx = W * .62, hy = H * .43, hh = H * .52, hw = H * .17;
-    const half = back => `<svg viewBox="0 0 100 300" preserveAspectRatio="none"><path d="M50 6A44 144 0 0 ${back ? 0 : 1} 50 294" fill="none" stroke="${back ? '#d99a00' : '#ffd23f'}" stroke-width="13"/><path d="M50 6A44 144 0 0 ${back ? 0 : 1} 50 294" fill="none" stroke="#fff" stroke-width="13" stroke-dasharray="26 34" opacity=".75"/></svg>`;
-    // Der hintere Bogen (rechts) liegt unter dem Flugzeug, der vordere (links) darüber: so fliegt es wirklich hindurch.
-    cine.innerHTML = `<div class="hoopG" style="position:absolute;inset:0"><div class="sign num" style="left:${hx}px;top:${hy - hh / 2 - H * .125}px;transform:translateX(-50%)">${num(q.a, q.year)}${q.u ? ` <small>${esc(q.u)}</small>` : ''}</div><div class="hoop" style="left:${hx - hw / 2}px;top:${hy - hh / 2}px">${half(false)}</div></div>
-      ${heroes.map((h, i) => `<div class="hero" data-i="${i}" style="width:${size}px;left:0;top:${hy - size * .36 + (n > 1 ? (i - (n - 1) / 2) * size * .42 : 0)}px"><div class="bobber" style="animation-delay:${-i * .4}s"><div class="trail"></div>${planeSvg(h.p.av)}</div></div>`).join('')}
-      <div class="hoopG" style="position:absolute;inset:0"><div class="hoop" style="left:${hx - hw / 2}px;top:${hy - hh / 2}px">${half(true)}</div></div>
-      <div class="cap" hidden><h2>${head}</h2><p>${sub}</p></div><div class="bar t"></div><div class="bar b"></div>`;
-    cine.hidden = false; scene.style.visibility = 'hidden';
-    sky.set(.12 + .88 * (S.round / S.rounds), 26);
-    const anims = [], A = (el, k, o) => { const a = el.animate(k, { fill: 'both', ...o }); anims.push(a); return a; };
-    let over = false;
-    const end = () => {
-      if (over) return; over = true; skipCine = null; cine.onclick = null;
-      cine.hidden = true; cine.replaceChildren(); scene.style.visibility = ''; sky.set(.12 + .88 * (S.round / S.rounds)); done();
-    };
-    cleanup.push(() => { over = true; scene.style.visibility = ''; });
-    skipCine = end; cine.onclick = end;
-    $$('.bar', cine).forEach((b, i) => A(b, [{ transform: `translateY(${i ? 100 : -100}%)` }, { transform: 'none' }], { duration: 450, easing: EASE }));
-    // Vorbeiziehende Wolken geben Tempo.
-    for (let i = 0; i < 6; i++) {
-      const c = document.createElement('div'); c.className = 'puff'; c.style.top = `${[-8, 62, 20, 74, 5, 50][i]}vh`; c.style.opacity = i % 2 ? .5 : .22;
-      i % 2 ? $('.cap', cine).before(c) : cine.prepend(c);
-      A(c, [{ transform: `translateX(${W * 1.1}px)` }, { transform: `translateX(${-W * .8}px)` }], { duration: 1500 + (i % 3) * 350, delay: i * 420 });
-    }
-    // 1. Anflug nah an der Kamera, 2. Ring kommt ins Bild, 3. Durchflug, 4. Ehrenrunde.
-    const T = 3000;
-    sound.flyby(T);
-    $$('.hoopG', cine).forEach(h => A(h, [{ transform: `translateX(${W * .75}px)` }, { transform: 'none' }], { duration: 1500, delay: 1000, easing: EASE }));
-    const hit = hx - size * .5, off = i => (n > 1 ? -Math.abs(i - (n - 1) / 2) * size * .35 : 0);
-    $$('.hero', cine).forEach((h, i) => {
-      A(h, [
-        { transform: `translate(${-size * 2.2}px, ${H * .22}px) scale(1.7) rotate(-9deg)`, easing: 'cubic-bezier(.2,.7,.4,1)' },
-        { transform: `translate(${W * .1 + off(i)}px, ${H * .05}px) scale(1.35) rotate(-3deg)`, offset: .42, easing: 'ease-in-out' },
-        { transform: `translate(${W * .13 + off(i)}px, 0px) scale(1) rotate(0deg)`, offset: .72, easing: 'cubic-bezier(.6,0,.7,.5)' },
-        { transform: `translate(${hit + off(i)}px, 0px) scale(1) rotate(0deg)` },
-      ], { duration: T });
-      if (!exact) return A(h, [{ transform: `translate(${hit + off(i)}px, 0px)` }, { transform: `translate(${W * .5 - size / 2 + off(i) * .4}px, ${-H * .05}px)` }], { duration: 900, delay: T, easing: EASE, fill: 'forwards' });
-      A(h, [ // Punktlandung: Looping
-        { transform: `translate(${hit + off(i)}px, 0) rotate(0deg)` },
-        { transform: `translate(${hit + W * .1}px, ${-H * .12}px) rotate(-90deg)`, offset: .25 },
-        { transform: `translate(${hit}px, ${-H * .22}px) rotate(-180deg)`, offset: .5 },
-        { transform: `translate(${hit - W * .1}px, ${-H * .12}px) rotate(-270deg)`, offset: .75 },
-        { transform: `translate(${W * .5 - size / 2 + off(i) * .4}px, ${-H * .05}px) rotate(-360deg)` },
-      ], { duration: 1500, delay: T, fill: 'forwards' });
-    });
-    later(() => {
-      if (over) return;
-      sound.fanfare(exact); confetti(cine, exact ? 3 : 1.5, hx / W, hy / H);
-      $$('.hoopG', cine).forEach(h => A(h, [{ transform: 'none' }, { transform: `translateX(${-W * 1.2}px)` }], { duration: 1100, delay: 120, easing: 'cubic-bezier(.5,0,.9,.6)' }));
-    }, T - 120);
-    later(() => {
-      if (over) return;
-      const c = $('.cap', cine); c.hidden = false;
-      A(c, [{ opacity: 0, transform: 'translateY(6vh)' }, { opacity: 1, transform: 'none' }], { duration: 450, easing: EASE });
-      sky.set(.12 + .88 * (S.round / S.rounds), 8);
-    }, T + (exact ? 900 : 350));
-    later(end, T + (exact ? 5000 : 3900));
+async function cutscene(win, q) {
+  const exact = win[0].tier === 'exakt', many = win.length > 1;
+  const names = win.length > 3 ? `${win.length} Leute` : list(win.map(w => w.p.name));
+  const same = win.every(w => w.guess === win[0].guess);
+  scene.style.visibility = 'hidden';
+  const show = playCutscene({
+    root: cine, heroes: win.slice(0, 3).map(w => w.p.av), answerText: num(q.a, q.year), unit: q.u || '', exact, sound, sky,
+    title: exact ? `${names} ${many ? 'treffen' : 'trifft'} genau!` : `${names} ${many ? 'sind' : 'ist'} am nächsten dran`,
+    subtitle: exact ? `${withUnit(q.a, q)} ist auf den Punkt richtig` : same ? `Tipp ${num(win[0].guess, q.year)}, das ist ${diffText(win[0], q)}` : `Nur ${num(Math.abs(win[0].diff), q.year)} daneben`,
+    altitude: .12 + .88 * (S.round / S.rounds),
   });
+  skipCine = cine.onclick = show.skip;
+  cleanup.push(() => { show.skip(); scene.style.visibility = ''; });
+  await show.finished;
+  skipCine = cine.onclick = null; scene.style.visibility = '';
 }
 
 function confetti(parent, power, ox = .5, oy = .35) {
