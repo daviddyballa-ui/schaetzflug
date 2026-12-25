@@ -1,6 +1,7 @@
 import { $, $$, esc, num, withUnit, diffText, connect, store, reduced, uuid, standings } from './common.js';
 import { headSvg, planeSvg, figureSvg, PLANES } from './art.js';
 import { createSky } from './sky.js';
+import { logoSvg } from './logo.js';
 import { qrSvg } from './vendor.js';
 import { BASE } from './config.js';
 import { sound } from './sound.js';
@@ -109,7 +110,7 @@ const screens = {
   lobby(s) {
     sound.music('lobby');
     scene.innerHTML = `<div class="lobby">
-      <section class="pass"><div class="head"><h1>Schätzflug</h1><p>QR-Code scannen oder PIN eingeben.</p></div><div class="perf"></div>
+      <section class="pass"><div class="head"><h1>${logoSvg()}</h1><p>QR-Code scannen oder PIN eingeben.</p></div><div class="perf"></div>
         <div class="joinbox"><div class="qr" role="img" aria-label="QR-Code zum Mitspielen"></div><p class="url">${esc(BASE.replace(/^https?:\/\/|\/$/g, ''))}</p><p class="pin mono">${s.pin.slice(0, 3)} ${s.pin.slice(3)}</p></div></section>
       <section class="field"><div class="fhead"><h2 id="count"></h2><p id="wins"></p></div><div class="hangar"></div>
         <div class="pass setup"><div class="opts"><div><span>Fragen</span><div class="seg" id="sr"></div></div><div><span>Zeit</span><div class="seg" id="st"></div></div><div><span>Modus</span><div class="seg" id="sm"></div></div></div><button class="go" data-main id="start">Abflug</button><div class="seg topics" id="sc" role="group" aria-label="Themen"></div></div></section></div>`;

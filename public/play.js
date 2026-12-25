@@ -1,6 +1,7 @@
 import { $, $$, esc, num, FINISH, diffText, connect, store, uuid, standings, finaleTimes } from './common.js';
 import { OPTIONS, randomAvatar, headSvg, planeSvg } from './art.js';
 import { createSky } from './sky.js';
+import { logoSvg } from './logo.js';
 
 const REVEAL_WAIT = 3800; // so lange läuft die Auflösung auf dem großen Bildschirm
 const app = $('#app'), sky = createSky($('#sky'));
@@ -174,11 +175,9 @@ after.viewTaken = () => say('Das Spiel ist in einem anderen Tab offen.');
 
 const problem = code => `<p class="problem" id="${code}-problem" role="alert">${form.error?.code === code ? esc(form.error.text) : ''}</p>`;
 const invalid = code => (form.error?.code === code ? 'aria-invalid="true"' : '') + ` aria-describedby="${code}-problem"`;
-const FLEET = [randomAvatar(), randomAvatar(), randomAvatar()];
 function viewHome() {
   const open = store.get('host');
-  return `<header class="title"><div class="fleet" aria-hidden="true">${FLEET.map(av => planeSvg(av)).join('')}</div>
-      <h1>Schätzflug</h1><p>Das Schätzspiel für die ganze Familie</p></header>
+  return `<header class="title"><h1>${logoSvg()}</h1><p>Das Schätzspiel für die ganze Familie</p></header>
     <div class="doors">
       <form id="join" class="card" novalidate>
         ${form.note ? `<p class="note">${esc(form.note)}</p>` : ''}
@@ -197,7 +196,7 @@ function viewHome() {
 }
 function viewJoin() {
   return `<form id="join" novalidate>${pass(`
-      <h1>Schätzflug</h1>
+      <h1>${logoSvg()}</h1>
       <p class="soft">Schätz die Zahl. Wer am nächsten dran ist, fliegt am höchsten.</p>`, `
       ${form.note ? `<p class="note">${esc(form.note)}</p>` : ''}
       <p class="known">PIN <span class="mono">${esc(form.pin)}</span></p>
