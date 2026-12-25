@@ -58,12 +58,7 @@ body { font-size: calc(var(--u) * 1.5); }
 /* Frage */
 .ask { height: 100%; display: flex; flex-direction: column; gap: calc(var(--u) * 1.2); }
 .ask .pass { flex: 1; min-height: 0; padding: calc(var(--u) * 1.6) calc(var(--u) * 5); display: flex; flex-direction: column; justify-content: safe center; overflow: hidden; animation: rise .45s cubic-bezier(.2,.8,.3,1) both; }
-/* Frage mit Foto: Text links, Bild rechts */
-.ask .pass.pic { flex-direction: row; align-items: center; gap: calc(var(--u) * 3); padding: calc(var(--u) * 1.6) calc(var(--u) * 1.6) calc(var(--u) * 1.6) calc(var(--u) * 4); justify-content: stretch; }
-.ask .txt { min-width: 0; } .ask .pic .txt { flex: 1 1 0; }
-.ask figure { flex: 0 0 40%; height: 100%; min-height: 0; position: relative; border-radius: calc(var(--u) * 1); overflow: hidden; background: #dfe6f4; animation: rise .5s .12s cubic-bezier(.2,.8,.3,1) both; }
-.ask figure img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; } .ask figure .bg { object-fit: cover; filter: blur(18px) brightness(.75); transform: scale(1.15); }
-.ask figcaption { position: absolute; right: 0; bottom: 0; max-width: 100%; padding: .3em .7em; font-size: max(10px, calc(var(--u) * .85)); background: #14213dcc; border-radius: .7em 0 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ask figcaption a { color: #fff; text-decoration: none; }
+.ask .txt { min-width: 0; }
 .ask .cat { color: var(--soft); font-size: calc(var(--u) * 1.8); }
 .ask h2 { font-size: calc(var(--u) * var(--q)); line-height: 1.16; letter-spacing: -.015em; margin: .25em 0; text-wrap: balance; }
 .ask .unit { font-size: calc(var(--u) * 2); }
@@ -159,7 +154,6 @@ dialog::backdrop { background: #060d22b0; }
 #ownForm label:not(.check) { display: grid; gap: 4px; font-weight: 700; } #ownForm input:not([type=checkbox]) { padding: 11px; border: 2px solid #8a96b0; border-radius: 10px; font-weight: 400; background: #fff; width: 100%; }
 #ownList { list-style: none; padding: 0; max-height: 24vh; overflow: auto; } #ownList li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); } #ownList button { text-decoration: underline; }
 #oerr { color: #a8182a; min-height: 1.3em; } .row { display: flex; gap: 12px; }
-@media (orientation: portrait) { .ask .pass.pic { flex-direction: column-reverse; align-items: stretch; padding: 4vw; } .ask .pass.pic { justify-content: flex-end; } .ask .pass.pic .txt { flex: none; margin-block: auto; } .ask figure { flex: 0 0 24vh; width: 100%; height: 24vh; } }
 @media (max-width: 760px) and (orientation: portrait) { #track { display: none; } #hud { justify-content: space-between; white-space: nowrap; } #scene { padding-top: 60px; } #scene { overflow: auto; } .lobby, .podium { height: auto; grid-template-columns: 1fr; } .qr { width: 60vw; flex: none; aspect-ratio: 1; } .setup { grid-template-columns: 1fr; } .setup .go { grid-column: 1; grid-row: auto; } :root { --u: 1.7vw; } }
 
 /* Vier Antworten */

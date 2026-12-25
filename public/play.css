@@ -182,9 +182,6 @@ details summary { min-height: 44px; display: flex; align-items: center; font-wei
 .go[data-do=dare] { display: flex; justify-content: center; align-items: center; gap: 10px; }
 .row a.second { display: grid; place-items: center; text-align: center; color: var(--ink); text-decoration: none; }
 .legal { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; } .legal a { color: #fff; min-height: 44px; padding: 0 16px; border-radius: 12px; background: #14213dd9; display: grid; place-items: center; text-underline-offset: 3px; }
-.shot { margin: 0; position: relative; height: 150px; border-radius: 12px; overflow: hidden; background: #dfe6f4; } .shot img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.shot figcaption { position: absolute; right: 0; bottom: 0; max-width: 100%; padding: 2px 8px; font-size: 10px; color: #fff; background: #14213dcc; border-radius: 8px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ask .shot { height: min(150px, 20dvh); margin-bottom: 8px; } .viewIntro .shot { width: 100%; }
 .asks { font-weight: 700; margin-bottom: 4px; } .viewSoloResult .go { margin-top: 8px; }
 .alt small { margin-left: .25em; }
 /* Laptop und Stream: Frage groß links, Eingabe rechts, damit man es auch im Video lesen kann */
@@ -192,12 +189,12 @@ details summary { min-height: 44px; display: flex; align-items: center; font-wei
   .solo .screen { max-width: 580px; } .solo .screen:is(.viewAsk, .viewPick) { max-width: 1180px; padding-block: 24px 28px; display: grid; gap: 14px 22px; }
   .solo .screen.viewAsk { grid-template: auto auto auto minmax(0, 1fr) auto / minmax(0, 1.35fr) minmax(0, 1fr); } .solo .screen.viewPick { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1.1fr) minmax(0, 1fr); }
   .solo :is(.viewAsk, .viewPick) > :is(.bar, .time) { grid-column: 1 / -1; } .solo .bar { font-size: 1.3rem; } .solo .time { height: 14px; border-radius: 7px; } .solo .time i { border-radius: 7px; }
-  .solo .viewAsk .ask { grid-area: 3 / 1 / 6; } .solo .ask { padding: 28px 34px; } .solo .ask .shot { height: 38vh; }
+  .solo .viewAsk .ask { grid-area: 3 / 1 / 6; } .solo .ask { padding: 28px 34px; }
   .solo .viewAsk > :is(.guess, .keys, #send) { grid-column: 2; } .solo .guess { min-height: 104px; } .solo .guess output { font-size: min(3rem, calc(400px / (var(--n) * .64))); line-height: 56px; height: 56px; } .solo .guess span { font-size: 1.1rem; }
   .solo .keys { grid-auto-rows: minmax(48px, 1fr); gap: 9px; } .solo .keys button { font-size: 1.9rem; }
   .solo .viewAsk #send { min-height: 72px; font-size: 1.4rem; }
   .solo .picks span { font-size: min(3rem, calc(210px / (var(--n) * .64))); } .solo .picks small { font-size: 1.1rem; } .solo .picks b { width: 40px; height: 40px; font-size: 1.3rem; }
-  .solo .screen.viewIntro { max-width: 860px; } .solo .viewIntro h1.mid { font-size: 2.3rem; } .solo .viewIntro .shot { height: 34vh; } .solo .viewIntro .mine { display: none; }
+  .solo .screen.viewIntro { max-width: 860px; } .solo .viewIntro h1.mid { font-size: 2.3rem; } .solo .viewIntro .mine { display: none; }
   .solo .screen.viewSoloResult { max-width: 960px; padding-block: 24px; } .solo .fly { height: 270px; } .solo .fly .jet { width: 200px; } .solo .fly :is(.flag, .aim) { font-size: 1.4rem; } .solo .fly .flag { bottom: -38px; }
   .solo .viewSoloResult > .pass { width: 640px; align-self: center; } .solo .truth { font-size: 2.5rem; } .solo .asks { font-size: 1.15rem; }
 }
