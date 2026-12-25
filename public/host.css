@@ -153,6 +153,7 @@ body { font-size: calc(var(--u) * 1.5); }
 .rank li .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rank svg { height: 2em; }
 
 dialog { margin: auto; border: 0; border-radius: 20px; padding: 28px; width: min(560px, 92vw); max-height: 90vh; color: var(--ink); background: var(--paper); font-size: 16px; }
+#ask h2 { margin-bottom: 1em; font-size: 1.5em; }
 dialog::backdrop { background: #060d22b0; }
 #ownForm { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } #ownForm > h2, #ownForm > p, #ownForm > ul, .wide, .check, .row { grid-column: 1 / -1; }
 #ownForm label:not(.check) { display: grid; gap: 4px; font-weight: 700; } #ownForm input:not([type=checkbox]) { padding: 11px; border: 2px solid #8a96b0; border-radius: 10px; font-weight: 400; background: #fff; width: 100%; }

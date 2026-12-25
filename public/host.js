@@ -37,16 +37,24 @@ sound.onchange = () => { $('#mute').textContent = sound.on ? 'Ton: an' : 'Ton: a
 sound.onchange();
 // Jede Bedienung gibt den Ton frei, nur nicht der Ton-Knopf: Der entscheidet selbst.
 const freeSound = e => { if (!e.target.closest?.('#mute')) sound.unlock(); };
-$('#fresh').onclick = e => {
+/** Eigene Rückfrage statt confirm(): Das zeigen manche Browser gar nicht an, dann passiert beim Klick einfach nichts. */
+function ask(text, yes) {
+  const d = $('#ask');
+  if (d.open) return Promise.resolve(false);
+  $('#askText').textContent = text; $('#askYes').textContent = yes; d.returnValue = ''; d.showModal();
+  return new Promise(ok => d.addEventListener('close', () => ok(d.returnValue === 'ja'), { once: true }));
+}
+$('#fresh').onclick = async e => {
   e.currentTarget.blur();
-  if (!S || opening || ((S.players.length || S.phase !== 'lobby') && !confirm('Neue Lobby mit neuer PIN öffnen? Das jetzige Spiel endet hier, und alle scannen den QR-Code neu.'))) return;
+  if (opening) return;
+  if (S && (S.players.length || S.phase !== 'lobby') && !await ask('Das jetzige Spiel endet hier. Danach scannen alle den neuen QR-Code.', 'Neue Lobby öffnen')) return;
   opening = true; skipCine?.(); clearTimeout(draftEnd); draft = null; create();
 };
 $('#full').onclick = e => { if (e.detail) e.currentTarget.blur(); document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); };
 addEventListener('pointerdown', freeSound);
 addEventListener('keydown', e => {
   freeSound(e);
-  if ($('#own').open || e.repeat) return;
+  if ($('dialog[open]') || e.repeat) return;
   if (e.key === 'f') return $('#full').click();
   if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button,input')) {
     e.preventDefault();
@@ -136,7 +144,7 @@ const screens = {
     const ps = s.players.toSorted((a, b) => b.score - a.score || b.prev - a.prev), n = ps.length;
     scene.innerHTML = `<div class="board"><div class="air"></div><div class="bfoot"><span>${s.round + 1 === s.rounds ? 'Die nächste Frage ist das Finale und zählt doppelt.' : `Noch ${s.rounds - s.round} Fragen`}</span><button class="plain" id="stop">Spiel hier beenden</button><button class="go" data-main>Nächste Frage</button></div></div>`;
     $('[data-main]').onclick = next;
-    $('#stop').onclick = () => confirm('Jetzt aufhören und gleich zur Siegerehrung?') && net.send({ t: 'next', from: 'board', end: true });
+    $('#stop').onclick = async () => await ask('Jetzt aufhören und gleich zur Siegerehrung?', 'Zur Siegerehrung') && net.send({ t: 'next', from: 'board', end: true });
     if (n > 10) return boardList(s, ps);
     const air = $('.air'), W = air.clientWidth, H = air.clientHeight, u = parseFloat(getComputedStyle(document.body).fontSize) / 1.5;
     const slot = Math.min(W * .94 / Math.max(n, 1), u * 22), pw = slot * .86, word = Math.max(...ps.flatMap(p => p.name.split(/[\s-]+/).map(w => w.length))), cf = Math.max(12, Math.min(u * 1.7, slot / 6.5, pw * 1.5 / word)), long = ps.some(p => p.name.length * cf * .6 > pw * .94), colH = pw * .625 + cf * 1.25 * (long ? 3 : 2) + u * 1;
@@ -227,7 +235,7 @@ const live = {
       if (!e) {
         e = document.createElement('button'); e.className = 'mate'; e.dataset.id = p.id; e.type = 'button';
         e.title = `${p.name} aus dem Spiel nehmen`;
-        e.onclick = () => confirm(`${p.name} aus dem Spiel nehmen?`) && net.send({ t: 'kick', id: p.id });
+        e.onclick = async () => await ask(`${p.name} aus dem Spiel nehmen?`, 'Rausnehmen') && net.send({ t: 'kick', id: p.id });
         box.append(e);
       }
       if (e.sig !== sig(p)) { e.sig = sig(p); e.innerHTML = `${planeSvg(p.av)}<b>${esc(p.name)}</b>`; }

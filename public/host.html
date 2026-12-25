@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Schätzflug: großer Bildschirm</title>
 <link rel="icon" href="./icon.svg">
-<link rel="stylesheet" href="./base.css">
-<link rel="stylesheet" href="./host.css">
-<link rel="stylesheet" href="./cine.css">
+<link rel="stylesheet" href="./base.css?v=3">
+<link rel="stylesheet" href="./host.css?v=3">
+<link rel="stylesheet" href="./cine.css?v=3">
 </head>
 <body>
 <canvas id="sky"></canvas>
@@ -36,6 +36,9 @@
     <div class="row"><button type="button" class="go" id="oadd">Frage hinzufügen</button><button class="plain" value="ok">Fertig</button></div>
   </form>
 </dialog>
-<script type="module" src="./host.js"></script>
+<dialog id="ask" aria-labelledby="askText">
+  <form method="dialog"><h2 id="askText"></h2><div class="row"><button class="go" id="askYes" value="ja">Ja</button><button class="plain" value="">Abbrechen</button></div></form>
+</dialog>
+<script type="module" src="./host.js?v=3"></script>
 </body>
 </html>
