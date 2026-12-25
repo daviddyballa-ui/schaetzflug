@@ -99,21 +99,6 @@ body { font-size: calc(var(--u) * 1.5); }
 .sum .go, .bfoot .go, .podium .go { font-size: calc(var(--u) * 2); white-space: nowrap; }
 .wait { visibility: hidden; }
 
-/* Cutscene */
-#cine { position: fixed; inset: 0; z-index: 20; overflow: hidden; cursor: pointer; }
-#cine .bar { position: absolute; left: 0; right: 0; height: 9vh; background: #060d22; }
-#cine .bar.t { top: 0; } #cine .bar.b { bottom: 0; }
-#cine .puff { position: absolute; width: 60vw; height: 26vw; background: radial-gradient(closest-side, #fff, #fff0) 0 40%/50% 60% no-repeat, radial-gradient(closest-side, #fff, #fff0) 45% 0/50% 90% no-repeat, radial-gradient(closest-side, #fff, #fff0) 100% 50%/45% 60% no-repeat; opacity: .75; }
-#cine .hero { position: absolute; will-change: transform; } #cine .hero .plane { width: 100%; }
-#cine .hero .bobber { animation: bob .9s ease-in-out infinite alternate; }
-#cine .trail { position: absolute; right: 88%; top: 58%; width: 60vw; height: 1.1vw; border-radius: 99px; background: linear-gradient(90deg, #fff0, #fffc); }
-#cine .hoop { position: absolute; width: 17vh; height: 52vh; } #cine .hoop svg { width: 100%; height: 100%; overflow: visible; }
-#cine .sign { position: absolute; text-align: center; color: var(--ink); background: var(--sun); border-radius: 1.6vh; padding: .1em .5em; font-size: 8vh; line-height: 1.2; white-space: nowrap; }
-#cine .sign small { font: 700 .42em B612, sans-serif; }
-#cine .cap { position: absolute; left: 0; right: 0; bottom: 11vh; text-align: center; color: #fff; text-shadow: 0 .4vh 2vh #060d22cc; }
-#cine .cap h2 { font-size: min(9vh, 5.4vw); line-height: 1.1; letter-spacing: -.02em; } #cine .cap p { font-size: min(4vh, 2.6vw); margin-top: .3em; }
-#cine canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-
 /* Höhentafel */
 .board { height: 100%; display: flex; flex-direction: column; color: #fff; }
 .air { position: relative; flex: 1; min-height: 0; margin-top: calc(var(--u) * 1); }
