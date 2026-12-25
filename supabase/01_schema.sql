@@ -81,6 +81,12 @@ create function schaetzflug.wins(c uuid) returns jsonb language sql stable set s
     where g.club = c and (w->>'place')::int = 1 group by 1 order by 2 desc, 1 limit 5) t
 $$;
 
+-- Weihnachtsfragen kommen nur vom 1. bis 26. Dezember von selbst dran. In der Lobby kann man das Thema immer einschalten.
+create function schaetzflug.topics(d date) returns jsonb language sql stable set search_path = '' as $$
+  select jsonb_agg(cat order by o) from (select cat, min(ord) o from schaetzflug.questions
+    where active and (cat <> 'Weihnachten' or to_char(d, 'MMDD') between '1201' and '1226') group by cat) t
+$$;
+
 create function schaetzflug.apply_settings(r schaetzflug.rooms, s jsonb) returns schaetzflug.rooms language plpgsql stable set search_path = '' as $$
 declare cats jsonb; allc jsonb;
 begin
@@ -102,7 +108,7 @@ begin
   end if;
   -- Ohne Themen und ohne eigene Fragen gäbe es nichts zu spielen.
   if jsonb_array_length(r.custom) = 0 and not exists (select 1 from schaetzflug.questions q where q.active and r.settings->'cats' ? q.cat and not (q.de_only and coalesce(r.settings->>'lang', 'de') <> 'de')) then
-    r.settings := r.settings || jsonb_build_object('cats', allc);
+    r.settings := r.settings || jsonb_build_object('cats', schaetzflug.topics(current_date));
   end if;
   return r;
 end $$;
@@ -116,7 +122,7 @@ begin
   unit := power(10::numeric, -scale(a));
   if scale(a) = 0 and a > 0 then
     while mod(a, unit * 10) = 0 loop unit := unit * 10; end loop;
-    if unit >= 10 and a / unit < 10 then unit := unit / 2; end if; -- 300 bekommt Nachbarn wie 200 und 450
+    if unit >= 10 and a / unit < 10 then unit := unit / case when a / unit < 3 then 5 else 2 end; end if; -- 300 bekommt Nachbarn wie 250 und 400
   end if;
   while cardinality(res) < 4 loop
     dir := case when below > 0 then -1 else 1 end;
@@ -124,8 +130,8 @@ begin
     v := case when dir < 0 then res[1] else res[cardinality(res)] end;
     w := case when yr then v + dir * greatest(1, round(gap * (0.6 + random()::numeric)))
               when scale(a) = 0 and a <= 10 then v + dir * (1 + floor(random() * 1.4)::int)
-              when dir > 0 then round(v * (1.25 + 0.45 * random()::numeric) / unit) * unit
-              else round(v / (1.25 + 0.45 * random()::numeric) / unit) * unit end;
+              when dir > 0 then round(v * (1.15 + 0.25 * random()::numeric) / unit) * unit
+              else round(v / (1.15 + 0.25 * random()::numeric) / unit) * unit end;
     if w = v then w := v + dir * unit; end if;
     if w <= 0 or w > top then
       failed := -dir; tries := tries + 1; if tries > 9 then top := 1e18; end if; -- geht es in keine Richtung weiter, fällt die Obergrenze
@@ -176,11 +182,14 @@ end $$;
 create function schaetzflug.score(q jsonb, answers jsonb, dbl boolean) returns jsonb language sql immutable set search_path = '' as $$
   with a as (
     select x->>'id' id, (x->>'guess')::numeric guess, (x->>'ms')::int ms, (x->>'guess')::numeric - (q->>'a')::numeric diff,
-      abs((x->>'guess')::numeric - (q->>'a')::numeric) / case when (q->>'year')::boolean then 100 else greatest((q->>'a')::numeric, 0.000000001) end e
+      -- Zahlen: Es zählt das Verhältnis, doppelt so viel ist also genauso weit weg wie halb so viel.
+      -- Jahre: 40 Jahre daneben gibt nichts mehr, bei alten Ereignissen ist mehr Luft (bis 200 Jahre).
+      case when (q->>'year')::boolean then abs((x->>'guess')::numeric - (q->>'a')::numeric) / least(200, greatest(40, (2026 - (q->>'a')::numeric) / 2))
+        else round(1 - coalesce(least((x->>'guess')::numeric, (q->>'a')::numeric) / nullif(greatest((x->>'guess')::numeric, (q->>'a')::numeric), 0), 1), 9) end e
     from jsonb_array_elements(answers) x
   ), b as (
     select a.*, rank() over (order by e) rank,
-      case when diff = 0 or (not (q->>'year')::boolean and e <= 0.005) then 'exakt' when e <= 0.1 then 'landung' when e <= 0.4 then 'kurs' when e < 1 then 'abseits' else 'verflogen' end tier,
+      case when diff = 0 or (not (q->>'year')::boolean and e <= 0.005) then 'exakt' when e <= 0.1 then 'landung' when e <= 0.4 then 'kurs' when e < 0.8 then 'abseits' else 'verflogen' end tier,
       round(1000 * greatest(0, 1 - e))::int climb
     from a
   ), c as (

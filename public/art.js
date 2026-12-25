@@ -10,7 +10,8 @@ export const PLANES = [
 ];
 const INK = '#1a1430', MOON = '#dcebff', NIGHT = '#21134a';
 export const OPTIONS = { color: PLANES.length, skin: SKIN.length, hair: 9, hairColor: HAIR.length, eyes: IRIS.length, face: 8, hat: 9 };
-export const randomAvatar = () => Object.fromEntries(Object.entries(OPTIONS).map(([k, n]) => [k, Math.floor(Math.random() * n)]));
+const HATS = [0, 2, 3, 4, 5, 7, 8]; // Weihnachtsmütze und Geweih gibt es nur, wenn man sie selbst aussucht
+export const randomAvatar = () => ({ ...Object.fromEntries(Object.entries(OPTIONS).map(([k, n]) => [k, Math.floor(Math.random() * n)])), hat: HATS[Math.floor(Math.random() * HATS.length)] });
 
 // ---------- Werkzeug ----------
 const mix = (a, b, t) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');

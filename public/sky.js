@@ -1,4 +1,4 @@
-// Himmel auf Canvas. altitude 0 = Dorf im Schnee, 1 = über den Wolken unter den Sternen.
+// Himmel auf Canvas. altitude 0 = Dorf am Abend, 1 = über den Wolken unter den Sternen.
 // Alles Aufwendige (Berge, Wald, Dorf, Wolken, Milchstraße) wird einmal vorgemalt, pro Bild werden nur fertige Bilder verschoben.
 // Auf dem Himmel steht weiße Schrift: Die oberen zwei Drittel bleiben deshalb dunkel und ruhig.
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
@@ -117,66 +117,69 @@ const pine = (h, snow, haze) => layer(h * .72, h * 1.04, 2, (g, w) => {
   for (let i = 4; i >= 0; i--) {
     const top = h * (.02 + i * .155), bot = top + h * .29, r = w * (.15 + i * .082);
     const tier = (l, rr, d) => { g.beginPath(); g.moveTo(cx, top); g.quadraticCurveTo(cx + rr * .35, bot - h * .1, cx + rr, bot - d); g.quadraticCurveTo(cx + rr * .5, bot + h * .02, cx, bot + h * .012); g.quadraticCurveTo(cx - l * .5, bot + h * .02, cx - l, bot - d); g.quadraticCurveTo(cx - l * .35, bot - h * .1, cx, top); g.fill(); };
-    g.fillStyle = grad(g, [[0, '#122346'], [.5, '#1d3a5c'], [1, '#33638a']], cx - r, 0, cx + r, 0); tier(r, r, 0);
-    g.save(); g.beginPath(); g.rect(0, 0, w, bot - h * .085); g.clip(); g.fillStyle = grad(g, [[0, '#6f86bf'], [.5, '#b9caf0'], [1, '#f4f8ff']], cx - r, 0, cx + r, 0); g.globalAlpha = snow; tier(r * .92, r * .98, h * .02); g.restore();
+    g.fillStyle = grad(g, [[0, '#0f2a3c'], [.5, '#17424a'], [1, '#2b6a5e']], cx - r, 0, cx + r, 0); tier(r, r, 0);
+    g.save(); g.beginPath(); g.rect(0, 0, w, bot - h * .085); g.clip(); g.fillStyle = grad(g, [[0, '#24565a'], [.5, '#3c8268'], [1, '#7fbf83']], cx - r, 0, cx + r, 0); g.globalAlpha = snow; tier(r * .92, r * .98, h * .02); g.restore();
   }
   if (haze) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = haze; g.fillRect(0, 0, w, h * 1.1); }
 });
 const wave = (w, base, amps, ph) => x => base + amps.reduce((s, a, i) => s + Math.sin(x / w * TAU * (i + 1) * 2 + ph * (i + 1)) * a, 0);
-function snowHill(g, w, h, y, stops) {
+function hill(g, w, h, y, stops) {
   g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w; x += 6) g.lineTo(x, y(x)); g.lineTo(w, y(w)); g.lineTo(w, h); g.closePath(); g.fillStyle = grad(g, stops, 0, 0, 0, h); g.fill();
-  g.beginPath(); for (let x = 0; x <= w; x += 6) g.lineTo(x, y(x) + 1); g.strokeStyle = 'rgba(240,246,255,.75)'; g.lineWidth = 2; g.stroke();
+  g.beginPath(); for (let x = 0; x <= w; x += 6) g.lineTo(x, y(x) + 1); g.strokeStyle = 'rgba(186,226,160,.55)'; g.lineWidth = 2; g.stroke();
 }
 function forest(W, H, scale, rnd, U) {
   return layer(Math.max(W * 1.4, 900), H * .34, scale, (g, w, h) => {
     const far = [.9, 1.15, 1.4].map(s => pine(U * s, .55, 'rgba(92,98,160,.5)')), near = [1.3, 1.7, 2.1].map(s => pine(U * s, .8, 'rgba(60,72,136,.22)'));
     const y1 = wave(w, h * .42, [h * .1, h * .05], 1), y2 = wave(w, h * .62, [h * .08, h * .05], 3.4);
     const row = (set, y, n, d) => Array.from({ length: n }, (_, i) => ({ x: (i + rnd()) / n * w, d: rnd() * d, s: set[Math.floor(rnd() * 3)] })).sort((a, b) => a.d - b.d).forEach(t => { for (const o of [-w, 0, w]) g.drawImage(t.s.c, t.x + o - t.s.w / 2, y(t.x) + t.d - t.s.h * .96, t.s.w, t.s.h); });
-    snowHill(g, w, h, y1, [[0, '#7d8cc4'], [1, '#5768a6']]); row(far, y1, Math.round(w / U * 1.5), h * .1);
-    snowHill(g, w, h, y2, [[0, '#a9b8e4'], [1, '#6a7cba']]); row(near, y2, Math.round(w / U * .75), h * .16);
+    hill(g, w, h, y1, [[0, '#4f7f8a'], [1, '#335d74']]); row(far, y1, Math.round(w / U * 1.5), h * .1);
+    hill(g, w, h, y2, [[0, '#4c8c78'], [1, '#2c5f66']]); row(near, y2, Math.round(w / U * .75), h * .16);
   });
 }
 const WALLS = [['#8a4b45', '#5b2f3d'], ['#4e5c96', '#333c70'], ['#96704a', '#634639'], ['#6b5288', '#453461'], ['#4d7a80', '#305060']], WARM = [255, 190, 92];
 function village(W, H, scale, rnd, U) {
   const smoke = [], lay = layer(Math.max(W * 1.25, 900), H * .36, scale, (g, w, h) => {
     const y = wave(w, h * .5, [h * .05, h * .025], .6);
-    const windowAt = (x, yy, ww, hh) => { g.fillStyle = '#3a2336'; g.fillRect(x - 1.5, yy - 1.5, ww + 3, hh + 3); g.fillStyle = grad(g, [[0, '#fff0b8'], [1, '#ffb648']], 0, yy, 0, yy + hh); g.fillRect(x, yy, ww, hh); g.fillStyle = '#8a4b2c'; g.fillRect(x + ww / 2 - .7, yy, 1.4, hh); g.fillRect(x, yy + hh / 2 - .7, ww, 1.4); g.fillStyle = '#f2f6ff'; g.fillRect(x - 2.5, yy + hh + 1, ww + 5, 2); glow(g, x + ww / 2, yy + hh / 2, ww * 2.6, WARM, .32); };
+    const windowAt = (x, yy, ww, hh) => { g.fillStyle = '#3a2336'; g.fillRect(x - 1.5, yy - 1.5, ww + 3, hh + 3); g.fillStyle = grad(g, [[0, '#fff0b8'], [1, '#ffb648']], 0, yy, 0, yy + hh); g.fillRect(x, yy, ww, hh); g.fillStyle = '#8a4b2c'; g.fillRect(x + ww / 2 - .7, yy, 1.4, hh); g.fillRect(x, yy + hh / 2 - .7, ww, 1.4); g.fillStyle = '#d8c3b0'; g.fillRect(x - 2.5, yy + hh + 1, ww + 5, 2); glow(g, x + ww / 2, yy + hh / 2, ww * 2.6, WARM, .32); };
     const pool = (x, yy, r, a = .5) => { g.save(); g.translate(x, yy); g.scale(1, .3); glow(g, 0, 0, r, [255, 164, 84], a); g.restore(); };
-    const house = (x, s, k) => { // Giebel nach vorn, Längsseite nach links, Schnee auf dem Dach
+    const house = (x, s, k) => { // Giebel nach vorn, Längsseite nach links, Ziegeldach
       const b = y(x) + s * .22, [wall, dark] = WALLS[k % WALLS.length], hh = s * .62, L = s * 1.15, top = b - hh, apex = top - s * .52, cx = x + s / 2;
       pool(cx, b + s * .1, s * 1.9);
       g.fillStyle = grad(g, [[0, dark], [1, '#2a2348']], 0, top, 0, b); g.fillRect(x - L, top, L, hh);
       windowAt(x - L * .8, top + hh * .3, s * .2, s * .24); windowAt(x - L * .4, top + hh * .3, s * .2, s * .24);
       poly(g, [[x, b], [x, top], [cx, apex], [x + s, top], [x + s, b]], grad(g, [[0, wall], [1, dark]], 0, apex, 0, b));
-      const ch = x - L * .32; g.fillStyle = '#5b3440'; g.fillRect(ch, apex - s * .1, s * .17, s * .4); g.fillStyle = '#eef4ff'; g.fillRect(ch - 2, apex - s * .15, s * .17 + 4, s * .07); smoke.push([ch + s * .085, apex - s * .16, s]);
-      poly(g, [[x - L - s * .12, top + s * .08], [x - L + s * .3, apex - s * .05], [cx + s * .02, apex - s * .05], [x - s * .13, top + s * .1]], grad(g, [[0, '#e9f0ff'], [1, '#8ea1d6']], 0, apex, 0, top));
-      g.lineWidth = s * .1; g.lineJoin = g.lineCap = 'round'; g.strokeStyle = '#8b9dd2'; g.beginPath(); g.moveTo(x - s * .1, top + s * .11); g.lineTo(cx, apex); g.lineTo(x + s * 1.1, top + s * .11); g.stroke();
-      g.lineWidth = s * .075; g.strokeStyle = '#f6f9ff'; g.beginPath(); g.moveTo(x - s * .09, top + s * .07); g.lineTo(cx, apex - s * .03); g.lineTo(x + s * 1.09, top + s * .07); g.stroke();
+      const ch = x - L * .32; g.fillStyle = '#5b3440'; g.fillRect(ch, apex - s * .1, s * .17, s * .4); g.fillStyle = '#8c5057'; g.fillRect(ch - 2, apex - s * .15, s * .17 + 4, s * .07); smoke.push([ch + s * .085, apex - s * .16, s]);
+      poly(g, [[x - L - s * .12, top + s * .08], [x - L + s * .3, apex - s * .05], [cx + s * .02, apex - s * .05], [x - s * .13, top + s * .1]], grad(g, [[0, '#d9694a'], [1, '#8f3a3c']], 0, apex, 0, top));
+      g.lineWidth = s * .1; g.lineJoin = g.lineCap = 'round'; g.strokeStyle = '#7c2f35'; g.beginPath(); g.moveTo(x - s * .1, top + s * .11); g.lineTo(cx, apex); g.lineTo(x + s * 1.1, top + s * .11); g.stroke();
+      g.lineWidth = s * .075; g.strokeStyle = '#e88a5c'; g.beginPath(); g.moveTo(x - s * .09, top + s * .07); g.lineTo(cx, apex - s * .03); g.lineTo(x + s * 1.09, top + s * .07); g.stroke();
       windowAt(x + s * .4, top - s * .2, s * .2, s * .2); windowAt(x + s * .62, top + hh * .28, s * .22, s * .24);
       g.fillStyle = '#3a2336'; g.beginPath(); g.roundRect(x + s * .16, b - s * .42, s * .26, s * .42, [s * .13, s * .13, 0, 0]); g.fill(); g.fillStyle = '#c7643c'; g.beginPath(); g.roundRect(x + s * .185, b - s * .395, s * .21, s * .4, [s * .1, s * .1, 0, 0]); g.fill(); g.fillStyle = '#ffd76a'; g.fillRect(x + s * .34, b - s * .2, 2, 2);
-      g.fillStyle = '#c8d5f5'; g.beginPath(); g.ellipse(x - L * .3, b + 1, L * .85, s * .075, 0, 0, TAU); g.ellipse(x + s * .8, b + 1, s * .35, s * .07, 0, 0, TAU); g.fill();
+      g.fillStyle = 'rgba(16,48,52,.45)'; g.beginPath(); g.ellipse(x - L * .3, b + 1, L * .85, s * .075, 0, 0, TAU); g.ellipse(x + s * .8, b + 1, s * .35, s * .07, 0, 0, TAU); g.fill();
     };
     const church = (x, s) => {
       const b = y(x) + s * .16, t = s * .5; pool(x + s * .4, b + s * .05, s * 1.6, .45);
       g.fillStyle = grad(g, [[0, '#8f8bb4'], [1, '#4d4778']], 0, b - s, 0, b); g.fillRect(x + t * .8, b - s * .72, s * 1.25, s * .72);
-      poly(g, [[x + t * .7, b - s * .68], [x + t * 1.1, b - s * 1.2], [x + s * 1.5, b - s * 1.2], [x + s * 1.78, b - s * .68]], grad(g, [[0, '#eef4ff'], [1, '#8d9fd4']], 0, b - s * 1.2, 0, b - s * .68));
+      poly(g, [[x + t * .7, b - s * .68], [x + t * 1.1, b - s * 1.2], [x + s * 1.5, b - s * 1.2], [x + s * 1.78, b - s * .68]], grad(g, [[0, '#5f86a8'], [1, '#37557e']], 0, b - s * 1.2, 0, b - s * .68));
       for (let i = 0; i < 3; i++) { const wx = x + t * 1.25 + i * s * .32; g.fillStyle = grad(g, [[0, '#fff0b8'], [1, '#ff9f45']], 0, b - s * .55, 0, b - s * .15); g.beginPath(); g.roundRect(wx, b - s * .52, s * .14, s * .36, [s * .07, s * .07, 0, 0]); g.fill(); glow(g, wx + s * .07, b - s * .34, s * .34, WARM, .3); }
       g.fillStyle = grad(g, [[0, '#6a6496'], [.6, '#a9a4cc'], [1, '#c9cbe8']], x, 0, x + t, 0); g.fillRect(x, b - s * 1.65, t, s * 1.65);
-      poly(g, [[x - t * .14, b - s * 1.6], [x + t / 2, b - s * 2.75], [x + t / 2, b - s * 1.6]], '#5a6aa8'); poly(g, [[x + t * 1.14, b - s * 1.6], [x + t / 2, b - s * 2.75], [x + t / 2, b - s * 1.6]], '#f1f5ff');
+      poly(g, [[x - t * .14, b - s * 1.6], [x + t / 2, b - s * 2.75], [x + t / 2, b - s * 1.6]], '#2f4a74'); poly(g, [[x + t * 1.14, b - s * 1.6], [x + t / 2, b - s * 2.75], [x + t / 2, b - s * 1.6]], '#6f9abb');
       g.strokeStyle = '#ffd76a'; g.lineWidth = 2; g.beginPath(); g.moveTo(x + t / 2, b - s * 2.75); g.lineTo(x + t / 2, b - s * 2.98); g.moveTo(x + t / 2 - 4, b - s * 2.9); g.lineTo(x + t / 2 + 4, b - s * 2.9); g.stroke();
       g.fillStyle = '#ffe9a8'; g.beginPath(); g.arc(x + t / 2, b - s * 1.32, t * .27, 0, TAU); g.fill(); g.strokeStyle = '#5b3440'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x + t / 2, b - s * 1.43); g.lineTo(x + t / 2, b - s * 1.32); g.lineTo(x + t / 2 + t * .15, b - s * 1.28); g.stroke(); glow(g, x + t / 2, b - s * 1.32, t * 1.3, WARM, .4);
       g.fillStyle = '#ffc262'; g.beginPath(); g.roundRect(x + t * .32, b - s * .95, t * .36, s * .26, [t * .18, t * .18, 0, 0]); g.fill();
     };
-    const lantern = x => { const b = y(x) + U * .75; pool(x, b, U * 1.7, .6); g.strokeStyle = '#231b3d'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(x, b); g.lineTo(x, b - U * .95); g.stroke(); g.fillStyle = '#ffe2a0'; g.beginPath(); g.roundRect(x - 3.5, b - U * 1.15, 7, 10, 2); g.fill(); g.fillStyle = '#f1f5ff'; g.fillRect(x - 5, b - U * 1.15 - 3, 10, 3); glow(g, x, b - U * 1.02, U * 1.1, WARM, .55); };
+    const lantern = x => { const b = y(x) + U * .75; pool(x, b, U * 1.7, .6); g.strokeStyle = '#231b3d'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(x, b); g.lineTo(x, b - U * .95); g.stroke(); g.fillStyle = '#ffe2a0'; g.beginPath(); g.roundRect(x - 3.5, b - U * 1.15, 7, 10, 2); g.fill(); g.fillStyle = '#3a2d55'; g.fillRect(x - 5, b - U * 1.15 - 3, 10, 3); glow(g, x, b - U * 1.02, U * 1.1, WARM, .55); };
     const trees = [1.5, 1.9, 2.3].map(s => pine(U * s, .95)), tree = (x, i, d = 0) => { const t = trees[i], b = y(x) + d; g.drawImage(t.c, x - t.w / 2, b - t.h * .94, t.w, t.h); };
     for (let i = 0, n = Math.round(w / U * .5); i < n; i++) tree(w * .02 + rnd() * w * .96, Math.floor(rnd() * 3), U * .1);
-    snowHill(g, w, h, y, [[0, '#dfe8fd'], [.45, '#c0cef4'], [1, '#7487c6']]);
-    const n = Math.max(5, Math.round(w / (U * 4.2))), slot = w / n, at = i => slot * (i + .42), ch = Math.floor(n * .62), xmas = Math.floor(n * .3);
-    for (let i = 0; i < n; i++) i === ch ? church(at(i), U * 1.5) : i !== xmas && house(at(i), U * (1.05 + rnd() * .35), i + Math.floor(rnd() * 2));
-    { // Weihnachtsbaum auf dem Dorfplatz
-      const x = at(xmas), T = pine(U * 3.1, .5), b = y(x) + U * .3; pool(x, b, U * 3, .6); g.drawImage(T.c, x - T.w / 2, b - T.h * .94, T.w, T.h);
-      for (let i = 0; i < 26; i++) { const k = .14 + i / 26 * .72, px = x + Math.sin(i * 2.4) * k * U * .8, py = b - U * 3.1 * (.96 - k), c = [[255, 214, 92], [255, 92, 92], [110, 214, 255], [126, 240, 160]][i % 4]; g.fillStyle = rgb(mix(c, [255, 255, 255], .35)); g.beginPath(); g.arc(px, py, Math.max(1.6, U * .06), 0, TAU); g.fill(); glow(g, px, py, U * .3, c, .55); }
-      glow(g, x, b - U * 2.95, U * 1.1, [255, 226, 130], .8); g.fillStyle = '#fff1b0'; g.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, r = U * (i % 2 ? .09 : .21); g.lineTo(x + Math.cos(a) * r, b - U * 2.95 + Math.sin(a) * r); } g.fill();
+    hill(g, w, h, y, [[0, '#6fae6d'], [.45, '#438264'], [1, '#1f4a52']]);
+    const n = Math.max(5, Math.round(w / (U * 4.2))), slot = w / n, at = i => slot * (i + .42), ch = Math.floor(n * .62), mill = Math.floor(n * .3);
+    for (let i = 0; i < n; i++) i === ch ? church(at(i), U * 1.5) : i !== mill && house(at(i), U * (1.05 + rnd() * .35), i + Math.floor(rnd() * 2));
+    { // Windmühle auf dem Dorfplatz
+      const x = at(mill), b = y(x) + U * .3, h = U * 2, top = b - h; pool(x, b, U * 2.2, .5);
+      poly(g, [[x - U * .56, b], [x - U * .36, top], [x + U * .36, top], [x + U * .56, b]], grad(g, [[0, '#6f6a94'], [.6, '#c9c2d8'], [1, '#e6dccf']], x - U * .5, 0, x + U * .5, 0));
+      poly(g, [[x - U * .46, top + U * .04], [x, top - U * .5], [x + U * .46, top + U * .04]], grad(g, [[0, '#7c2f35'], [1, '#c9533f']], x - U * .4, 0, x + U * .4, 0));
+      windowAt(x - U * .12, top + h * .3, U * .22, U * .26); g.fillStyle = '#4b2a2e'; g.beginPath(); g.roundRect(x - U * .16, b - U * .5, U * .32, U * .5, [U * .16, U * .16, 0, 0]); g.fill();
+      for (let i = 0; i < 4; i++) { g.save(); g.translate(x, top - U * .02); g.rotate(.45 + i * Math.PI / 2); g.fillStyle = 'rgba(244,236,218,.92)'; g.fillRect(U * .02, -U * 1.35, U * .3, U * 1.08); g.strokeStyle = '#5b3a34'; g.lineWidth = U * .05; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -U * 1.38); for (let k = 0; k < 5; k++) { g.moveTo(0, -U * (.3 + k * .26)); g.lineTo(U * .32, -U * (.3 + k * .26)); } g.stroke(); g.restore(); }
+      g.fillStyle = '#ffd76a'; g.beginPath(); g.arc(x, top - U * .02, U * .09, 0, TAU); g.fill();
     }
     for (let i = 0; i < n; i++) if (i % 2) lantern(at(i) + slot * .52); else tree(at(i) + slot * .56, i % 3, U * .55);
     for (let i = 0; i < n * .7; i++) tree(rnd() * w * .94 + w * .03, 1 + Math.floor(rnd() * 2), h * .34 + rnd() * h * .16);
@@ -213,12 +216,12 @@ export function createSky(canvas) {
   let W, H, D, U, alt = 0, target = 0, speed = 1, speedTarget = 1, last = 0, scroll = 0, quality = 1, slow = 0, baked = null, bakedW = 0, bakedH = 0, timer = 0, star = null, nextStar = 5000;
   const R = (n, f) => Array.from({ length: n }, f), rand = Math.random;
   const twinkle = R(26, () => ({ x: rand(), y: rand() ** 1.5 * .7, r: 1.6 + rand() * 2.6, p: rand() * 6, v: 500 + rand() * 900 }));
-  // Schnee mit Tiefenschärfe: z klein = fern und scharf, z über 1 = nah und unscharf.
-  const snow = R(130, (_, i) => ({ x: rand(), y: rand(), z: i < 12 ? 1.6 + rand() * 1.2 : .25 + rand() * .75, p: rand() * 6 }));
+  // Glühwürmchen über den Wiesen
+  const flies = R(34, () => ({ x: rand(), y: .66 + rand() * .32, z: .4 + rand() * .6, p: rand() * 6 }));
+  const fly = layer(48, 48, 1, c => { c.fillStyle = grad(c, [[0, 'rgba(255,250,200,1)'], [.16, 'rgba(255,232,130,.9)'], [.3, 'rgba(255,214,90,.28)'], [1, 'rgba(255,200,80,0)']], 24, 24, 0, 24, 24, 24); c.fillRect(0, 0, 48, 48); });
   const clouds = R(9, (_, i) => ({ x: rand() * 1.5 - .3, y: .06 + (i / 9) * .82, z: .45 + (i * .37 % 1) * .8, k: i % 4 })).sort((a, b) => a.z - b.z);
   const streaks = R(26, () => ({ x: rand(), y: rand(), z: .4 + rand() }));
   const dot = layer(32, 32, 1, c => { c.fillStyle = grad(c, [[0, '#fff'], [.45, 'rgba(255,255,255,.85)'], [1, 'rgba(255,255,255,0)']], 16, 16, 0, 16, 16, 16); c.fillRect(0, 0, 32, 32); });
-  const blur = layer(48, 48, 1, c => { c.fillStyle = grad(c, [[0, 'rgba(255,255,255,.7)'], [.7, 'rgba(255,255,255,.55)'], [1, 'rgba(255,255,255,0)']], 24, 24, 0, 24, 24, 24); c.fillRect(0, 0, 48, 48); });
   const puff = layer(64, 64, 1, c => { c.fillStyle = grad(c, [[0, 'rgba(206,214,244,.55)'], [1, 'rgba(190,200,238,0)']], 32, 32, 0, 32, 32, 32); c.fillRect(0, 0, 64, 64); });
   const streak = layer(256, 4, 1, c => { c.fillStyle = grad(c, [[0, 'rgba(255,255,255,.9)'], [1, 'rgba(255,255,255,0)']], 0, 0, 256, 0); c.fillRect(0, 1, 256, 2); });
   const curtain = layer(32, 64, 1, c => { c.fillStyle = grad(c, [[0, 'rgba(120,70,220,0)'], [.35, 'rgba(110,90,226,.4)'], [.72, 'rgba(60,214,176,.75)'], [.92, 'rgba(120,255,190,.9)'], [1, 'rgba(120,255,190,0)']], 0, 0, 0, 64); c.fillRect(0, 0, 32, 64); c.globalCompositeOperation = 'destination-in'; c.fillStyle = grad(c, [[0, 'rgba(0,0,0,0)'], [.5, '#000'], [1, 'rgba(0,0,0,0)']], 0, 0, 32, 0); c.fillRect(0, 0, 32, 64); });
@@ -306,10 +309,10 @@ export function createSky(canvas) {
     const rise = smooth(.08, .6, alt); // Wolkenmeer steigt von unten ins Bild
     if (rise > 0) { g.globalAlpha = 1; baked.sea.forEach((l, n) => strip(l, scroll * (.35 + n * .55), H * ([.58, .67, .77][n] + (1 - rise) * (.28 + n * .12)) + Math.sin(t / 3000 + n * 2) * H * .004)); }
 
-    for (const f of snow) {
-      if (!reduce) { f.y += dt * (.035 + .02 * f.z) * f.z; f.x -= dt * .014 * f.z * (1 + speed); if (f.y > 1.03) f.y = -.03; if (f.x < -.05) f.x = 1.05; }
-      const near = f.z > 1.2, d = near ? f.z * 11 : 1.6 + f.z * 3.4, run = 1 + Math.max(0, speed - 2) * f.z * (near ? .12 : .55);
-      g.globalAlpha = (near ? .2 : .35 + .55 * f.z) * (1 - alt * .72) / Math.sqrt(run); g.drawImage((near ? blur : dot).c, f.x * W + Math.sin(t / 1300 * f.z + f.p) * 9, f.y * H, d * run, d);
+    const dusk = 1 - smooth(.02, .22, alt);
+    if (dusk > 0) for (const f of flies) {
+      if (!reduce) { f.x -= dt * .009 * f.z * speed; if (f.x < -.05) f.x = 1.05; }
+      g.globalAlpha = dusk * (.12 + .88 * Math.max(0, Math.sin(t / 900 * f.z + f.p * 3))); spot(fly, f.x * W + Math.sin(t / 1700 + f.p) * 16, (f.y + alt * 1.5) * H + Math.cos(t / 1300 + f.p * 2) * 12, 9 + f.z * 13);
     }
     if (speed > 5) {
       g.globalCompositeOperation = 'lighter';

@@ -1,6 +1,6 @@
 import { $, $$, esc, num, FINISH, diffText, connect, store, uuid, standings, finaleTimes } from './common.js';
 import { OPTIONS, randomAvatar, headSvg, planeSvg } from './art.js';
-import { createSky } from './sky.js';
+import { createSky } from './sky.js?v=2';
 import { logoSvg } from './logo.js?v=2';
 import { t, lang, setLang, firstLang, langMenu, localQ, serverText, seps } from './i18n.js';
 import { call, flightStage, playStage, verdict, bookView, playBook, dare, rivals, dayOf, dayNow, nextFlight } from './solo.js?v=4';

@@ -22,15 +22,18 @@ async function setup(names, settings = {}) {
   return { c, s0, host, next, ps, toQuestion };
 }
 
-test('Punkte: näher bringt mehr, gleicher Abstand ist gleicher Rang', async () => {
-  const r = await score({ a: 9 }, [{ id: 'a', guess: 12, ms: 2000 }, { id: 'b', guess: 9, ms: 5000 }, { id: 'c', guess: 6, ms: 1000 }, { id: 'd', guess: 500, ms: 0 }]);
-  assert.deepEqual(r.map(x => [x.id, x.rank, x.points]), [['b', 1, 1000 - 15 + 200], ['c', 2, 667 - 3], ['a', 2, 667 - 6], ['d', 4, 0]]);
+test('Punkte: näher bringt mehr, doppelt so viel zählt wie halb so viel', async () => {
+  const r = await score({ a: 9 }, [{ id: 'a', guess: 18, ms: 2000 }, { id: 'b', guess: 9, ms: 5000 }, { id: 'c', guess: 4.5, ms: 1000 }, { id: 'd', guess: 90000, ms: 0 }]);
+  assert.deepEqual(r.map(x => [x.id, x.rank, x.points]), [['b', 1, 1000 - 15 + 200], ['c', 2, 500 - 3], ['a', 2, 500 - 6], ['d', 4, 0]]);
 });
-test('Punkte: kein Rangbonus, Finale doppelt, Jahre 10 m je Jahr, fast genau zählt als Punktlandung', async () => {
+test('Punkte: kein Rangbonus, Finale doppelt, Jahre strenger, je neuer, fast genau zählt als Punktlandung', async () => {
   assert.equal((await score({ a: 9 }, [{ id: 'a', guess: 9, ms: 0 }]))[0].points, 1200);
   assert.equal((await score({ a: 9 }, [{ id: 'a', guess: 9, ms: 0 }], true))[0].points, 2400);
-  assert.equal((await score({ a: 1900, year: true }, [{ id: 'a', guess: 1950, ms: 0 }]))[0].climb, 500);
+  assert.equal((await score({ a: 1977, year: true }, [{ id: 'a', guess: 1967, ms: 0 }]))[0].climb, 750);
   assert.equal((await score({ a: 1900, year: true }, [{ id: 'a', guess: 1901, ms: 0 }]))[0].tier, 'landung');
+  assert.equal((await score({ a: 1977, year: true }, [{ id: 'a', guess: 2020, ms: 0 }]))[0].points, 0);
+  assert.equal((await score({ a: 1492, year: true }, [{ id: 'a', guess: 1592, ms: 0 }]))[0].climb, 500);
+  assert.equal((await score({ a: 0 }, [{ id: 'a', guess: 0, ms: 0 }]))[0].points, 1200);
   assert.equal((await score({ a: 8849 }, [{ id: 'a', guess: 8848, ms: 0 }]))[0].tier, 'exakt');
   assert.equal((await score({ a: 0 }, [{ id: 'a', guess: 1, ms: 0 }]))[0].points, 0);
 });
@@ -259,4 +262,11 @@ test('Flug des Tages: für alle gleich, Name erst am Ende', async () => {
   const named = await solo('soloName', { run: id(1), name: ' Kyla ', av: { hat: 3 } }); assert.deepEqual([named.t, named.name, named.av.hat], ['soloBook', 'Kyla', 3]);
   assert.deepEqual((await solo('soloInfo', { code: info.code })).top.map(x => x.name), ['Kyla']);
   assert.equal((await solo('soloInfo', { code: 'T' + (info.today + 1) })).code, 'flight'); assert.equal((await solo('soloStart', { run: id(3), code: 'T' + (info.today + 1) })).code, 'flight');
+});
+
+test('Weihnachten kommt nur vom 1. bis 26. Dezember von selbst, deutsche Fragen nie in anderen Sprachen', async () => {
+  const has = async d => (await q('select schaetzflug.topics($1::date) c', [d]))[0].c.includes('Weihnachten');
+  assert.deepEqual([await has('2026-12-01'), await has('2026-12-26'), await has('2026-12-27'), await has('2027-07-01')], [true, true, false, false]);
+  assert.equal((await q("select count(*)::int n from schaetzflug.questions where id in ('q37', 'q39', 'q186') and de_only"))[0].n, 3);
+  const g = await setup(['Oma'], { cats: ['Weihnachten'] }); assert.deepEqual(g.s0.settings.cats, ['Weihnachten']);
 });

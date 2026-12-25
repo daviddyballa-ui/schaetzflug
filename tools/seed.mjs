@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { questions } from '../questions.js';
 // Was in keiner anderen Sprache Sinn ergibt, steht in public/lang/en.js nicht drin.
 const { questions: en } = await import('../public/lang/en.js');
-const deOnly = new Set(questions.filter(q => q.active && !en[q.id]).map(q => q.id));
+const deOnly = new Set(questions.filter(q => q.active && (q.de || !en[q.id])).map(q => q.id));
 const s = v => `'${String(v).replaceAll("'", "''")}'`;
 writeFileSync(new URL('../supabase/02_questions.sql', import.meta.url), `-- Erzeugt mit: npm run seed
 insert into schaetzflug.questions (id, ord, cat, q, a, u, i, year, active, de_only) values
