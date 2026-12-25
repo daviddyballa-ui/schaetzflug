@@ -3,7 +3,7 @@ import { OPTIONS, randomAvatar, headSvg, planeSvg } from './art.js';
 import { createSky } from './sky.js';
 import { logoSvg } from './logo.js';
 import { t, lang, setLang, firstLang, langMenu, localQ, serverText, seps } from './i18n.js';
-import { call, flightStage, playStage, verdict, bookView, playBook, dare, rivals } from './solo.js';
+import { call, flightStage, playStage, verdict, bookView, playBook, dare, rivals } from './solo.js?v=2';
 
 await setLang(firstLang(store.get('lang')));
 

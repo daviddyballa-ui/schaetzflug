@@ -41,9 +41,9 @@ export async function playStage(q, r, sound) {
   const x = v => W * .08 + (v - lo) / (hi - lo) * W * .84, gx = x(g), ax = x(q.a);
   const beam = $('.beam', box), aim = $('.aim', box);
   beam.style.left = ax + 'px'; aim.style.left = Math.max(aim.offsetWidth / 2 + 6, Math.min(W - aim.offsetWidth / 2 - 6, ax)) + 'px';
-  const end = `translate(${gx - jw * .72}px, 40px)`; jet.style.transform = end;
+  const px = Math.max(4, Math.min(W - jw - 4, gx - jw * .72)), end = `translate(${px}px, 40px)`; jet.style.transform = end;
   flag.textContent = text(r.guess);
-  const over = gx - jw * .22 + flag.offsetWidth / 2 - W + 6, under = -(gx - jw * .22 - flag.offsetWidth / 2 - 6); // Schild im Bild halten
+  const over = px + jw * .5 + flag.offsetWidth / 2 - W + 6, under = -(px + jw * .5 - flag.offsetWidth / 2 - 6); // Schild im Bild halten
   if (over > 0) flag.style.marginLeft = -over + 'px'; else if (under > 0) flag.style.marginLeft = under + 'px';
   if (!reduced) {
     sound?.takeoff();

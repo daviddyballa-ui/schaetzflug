@@ -51,7 +51,11 @@ const next = () => { sound.unlock(); net.send({ t: 'next', from: S.phase }); };
 // ---------- Rahmen ----------
 // Fokus abgeben, sonst schaltet Enter danach den Ton statt das Spiel weiter.
 $('#mute').onclick = e => { sound.toggle(); if (e.detail) e.currentTarget.blur(); };
-sound.onchange = () => { $('#mute').textContent = sound.on ? t`Ton: an` : t`Ton: aus`; };
+sound.onchange = () => {
+  const b = $('#mute'), label = sound.on ? t`Ton: an` : t`Ton: aus`;
+  b.innerHTML = `<svg viewBox="0 0 24 24" width="1.6em" height="1.6em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9z" fill="currentColor" stroke-linejoin="round"/>${sound.on ? '<path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>' : '<path d="M16 9.500l5 5M21 9.500l-5 5"/>'}</svg>`;
+  b.title = label; b.setAttribute('aria-label', label);
+};
 sound.onchange();
 // Jede Bedienung gibt den Ton frei, nur nicht der Ton-Knopf: Der entscheidet selbst.
 const freeSound = e => { if (!e.target.closest?.('#mute')) sound.unlock(); };
