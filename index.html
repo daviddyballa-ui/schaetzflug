@@ -3,22 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<!-- Die Seite darf nur mit sich selbst und der Spieldatenbank reden. Ein Selfie kann das Handy so nicht verlassen. -->
-<meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://miouxmjlqluflipuwxuc.supabase.co wss://miouxmjlqluflipuwxuc.supabase.co; form-action 'self'">
 <meta name="theme-color" content="#18305c">
 <meta name="format-detection" content="telephone=no">
 <title>Schätzflug</title>
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="./base.css?v=3">
-<link rel="stylesheet" href="./play.css?v=3">
+<link rel="stylesheet" href="./base.css?v=4">
+<link rel="stylesheet" href="./play.css?v=4">
 </head>
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
 <p id="net" class="net" role="status" hidden>Verbinde neu…</p>
 <main id="app"></main>
-<input type="file" id="selfie" accept="image/*" capture="user" hidden>
 <p id="live" class="sr" aria-live="polite"></p>
 <noscript>Für Schätzflug muss JavaScript an sein.</noscript>
-<script type="module" src="./play.js?v=3"></script>
+<script type="module" src="./play.js?v=4"></script>
 </body>
 </html>
