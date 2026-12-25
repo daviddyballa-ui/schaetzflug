@@ -10,7 +10,7 @@ const metres = n => `${num(n)} m`;
 const tight = text => text.replace(/[.,]/g, '<i>$&</i>').replace(/\s([ms])$/, '<span class="u">\u00a0$1</span>');
 
 const urlPin = digits(new URLSearchParams(location.search).get('pin'), 6);
-const form = { pin: urlPin, name: store.get('name', ''), showPin: urlPin.length !== 6, error: null, note: '' };
+const form = { pin: urlPin, name: store.get('name', ''), error: null, note: '' };
 let avatar = cleanAvatar(store.get('avatar'));
 let session = store.get('session');
 if (session && urlPin && session.pin !== urlPin) session = null;
@@ -19,7 +19,8 @@ const noInput = round => ({ round, raw: '', sent: null, failed: false, resend: f
 let state = null;       // letzter Stand vom Server
 let since = 0;          // Beginn der Phase nach eigener Uhr
 let screen = '';        // Schlüssel der gerade gebauten Ansicht
-let local = session ? 'connecting' : 'join'; // Ansicht, solange man nicht mitspielt
+const entry = () => (form.pin.length === 6 ? 'join' : 'home'); // mit PIN gleich zum Namen, sonst auf die Startseite
+let local = session ? 'connecting' : entry(); // Ansicht, solange man nicht mitspielt
 let editing = null;     // Figur im Umbau (aus der Lobby)
 let waitingFor = null;  // 'pin' = PIN wird geprüft, 'join' = Beitritt läuft
 let input = noInput(0); // sent = abgeschickter Tipp, auch wenn der Server ihn noch nicht bestätigt hat
@@ -95,12 +96,12 @@ const handlers = {
       return;
     }
     if (waitingFor === 'pin' && m.code === 'gone') { // PIN stimmt
-      waitingFor = null; form.error = null; form.note = ''; local = 'build';
+      waitingFor = null; form.error = null; form.note = ''; local = local === 'home' ? 'join' : 'build';
       return render();
     }
-    waitingFor = null; local = 'join';
+    waitingFor = null;
     form.error = { code: m.code === 'name' ? 'name' : 'pin', text: m.text };
-    if (form.error.code === 'pin') form.showPin = true;
+    local = form.error.code === 'pin' ? 'home' : 'join';
     screen = '';
     render();
     const field = $(`#${form.error.code}`);
@@ -114,8 +115,8 @@ function dropSession(note = '', forgetPin = false) {
   session = null; state = null; editing = null; waitingFor = null; joinKey = uuid();
   store.set('session', null);
   input = noInput(0);
-  if (forgetPin) { form.pin = ''; form.showPin = true; }
-  form.note = note; form.error = null; local = 'join'; screen = '';
+  if (forgetPin) form.pin = '';
+  form.note = note; form.error = null; local = entry(); screen = '';
   render();
   if (note) say(note);
 }
@@ -126,7 +127,7 @@ const sendJoin = () => net.send({ t: 'join', pin: form.pin, name: form.name, av:
 // ---------- Ansicht wählen ----------
 function pick() {
   if (taken) return ['taken', viewTaken];
-  if (!state) return { join: ['join', viewJoin], build: ['build', viewBuild], connecting: ['connecting', viewConnecting] }[local];
+  if (!state) return { home: ['home', viewHome], join: ['join', viewJoin], build: ['build', viewBuild], connecting: ['connecting', viewConnecting] }[local];
   const at = `${state.phase}:${state.round}`;
   if (state.phase === 'lobby') return editing ? ['edit', viewBuild] : ['lobby', viewLobby, updateLobby];
   if (state.phase === 'question') return myGuess() == null ? state.q.o ? [at + ':pick', viewPick] : [at + ':ask', viewAsk, showGuess] : [at + ':sent', viewSent, updateSent];
@@ -171,19 +172,41 @@ after.viewTaken = () => say('Das Spiel ist in einem anderen Tab offen.');
 
 const problem = code => `<p class="problem" id="${code}-problem" role="alert">${form.error?.code === code ? esc(form.error.text) : ''}</p>`;
 const invalid = code => (form.error?.code === code ? 'aria-invalid="true"' : '') + ` aria-describedby="${code}-problem"`;
+const FLEET = [randomAvatar(), randomAvatar(), randomAvatar()];
+function viewHome() {
+  const open = store.get('host');
+  return `<header class="title"><div class="fleet" aria-hidden="true">${FLEET.map(av => planeSvg(av)).join('')}</div>
+      <h1>Schätzflug</h1><p>Das Schätzspiel für die ganze Familie</p></header>
+    <div class="doors">
+      <form id="join" class="card" novalidate>
+        ${form.note ? `<p class="note">${esc(form.note)}</p>` : ''}
+        <h2><label for="pin">Mitspielen</label></h2>
+        <input id="pin" class="mono" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="go" placeholder="Spiel-PIN" value="${esc(form.pin)}" ${invalid('pin')}>${problem('pin')}
+        <button class="go wide">Los geht’s</button>
+        <p class="soft">Die PIN steht auf dem großen Bildschirm.</p>
+      </form>
+      <section class="card">
+        <h2>Neues Spiel</h2>
+        <p class="soft">Öffne das hier am Fernseher oder Laptop. Alle anderen spielen mit dem Handy mit.</p>
+        <a class="go wide sun" href="./host.html?neu">Neues Spiel starten</a>
+        ${open?.pin ? `<a class="second" href="./host.html">Zurück zu Spiel ${esc(open.pin)}</a>` : ''}
+      </section>
+    </div>`;
+}
 function viewJoin() {
   return `<form id="join" novalidate>${pass(`
       <h1>Schätzflug</h1>
       <p class="soft">Schätz die Zahl. Wer am nächsten dran ist, fliegt am höchsten.</p>`, `
       ${form.note ? `<p class="note">${esc(form.note)}</p>` : ''}
-      ${form.showPin ? `<label for="pin">PIN vom großen Bildschirm</label>
-      <input id="pin" class="mono" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="next" value="${esc(form.pin)}" ${invalid('pin')}>${problem('pin')}`
-      : `<p class="known">PIN <span class="mono">${esc(form.pin)}</span></p>`}
+      <p class="known">PIN <span class="mono">${esc(form.pin)}</span></p>
       <label for="name">Dein Name</label>
       <input id="name" maxlength="14" autocomplete="nickname" autocapitalize="words" spellcheck="false" enterkeyhint="go" value="${esc(form.name)}" ${invalid('name')}>${problem('name')}
       <button class="go wide">Weiter</button>`)}
-    ${urlPin ? '' : '<a class="quiet" href="./host.html">Neues Spiel auf diesem Gerät zeigen</a>'}</form>`;
+    <button type="button" class="quiet" data-do="home">Andere PIN eingeben</button></form>`;
 }
+after.viewJoin = () => { if (seenHome) $('#name').focus(); };
+let seenHome = false;
+after.viewHome = () => { seenHome = true; };
 function fail(code, text) {
   form.error = { code, text };
   for (const c of ['pin', 'name']) {
@@ -197,11 +220,14 @@ function fail(code, text) {
 app.addEventListener('submit', e => {
   e.preventDefault();
   if (waitingFor) return;
-  form.name = $('#name').value.replace(/\s+/g, ' ').trim();
-  if ($('#pin')) form.pin = digits($('#pin').value, 6);
-  if (form.pin.length !== 6) return fail('pin', 'Die PIN hat 6 Ziffern.');
-  if (!form.name) return fail('name', 'Gib noch deinen Namen ein.');
-  store.set('name', form.name);
+  if ($('#pin')) {
+    form.pin = digits($('#pin').value, 6);
+    if (form.pin.length !== 6) return fail('pin', 'Die PIN hat 6 Ziffern.');
+  } else {
+    form.name = $('#name').value.replace(/\s+/g, ' ').trim();
+    if (!form.name) return fail('name', 'Gib noch deinen Namen ein.');
+    store.set('name', form.name);
+  }
   waitingFor = 'pin';
   $('button.go').textContent = 'Prüfe PIN…';
   askPin(); // ohne Verbindung holt onOpen das nach
@@ -273,6 +299,7 @@ app.addEventListener('keydown', e => {
 const actions = {
   reload: () => location.reload(),
   back() { if (editing) editing = null; else { local = 'join'; waitingFor = null; } render(); },
+  home() { form.pin = ''; form.error = null; form.note = ''; waitingFor = null; local = 'home'; render(); $('#pin').focus(); },
   dice() { const r = randomAvatar(); if (editing) editing = r; else avatar = r; drawPreview(); drawTab(); },
   fly(b) {
     if (editing) { finishEdit(); return render(); }
