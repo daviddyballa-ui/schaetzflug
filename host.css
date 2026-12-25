@@ -172,3 +172,4 @@ dialog::backdrop { background: #060d22b0; }
 .tile.wrong { filter: brightness(.45) saturate(.6); }
 .tile.right { box-shadow: 0 0 0 calc(var(--u) * .5) var(--sun), 0 0 calc(var(--u) * 5) #ffd23f99; }
 .intro .fast { font-size: calc(var(--u) * 2); margin-top: 1em; color: var(--sun); font-weight: 700; }
+.lobby .head .logo { width: min(100%, 27vh); margin-inline: auto; } .lobby .head p { text-align: center; }
