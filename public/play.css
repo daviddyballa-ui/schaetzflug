@@ -181,7 +181,7 @@ details summary { min-height: 44px; display: flex; align-items: center; font-wei
 .asked { list-style: none; padding: 0; display: grid; gap: 10px; } .asked li { display: grid; grid-template-columns: 24px 1fr; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
 .go[data-do=dare] { display: flex; justify-content: center; align-items: center; gap: 10px; }
 .row a.second { display: grid; place-items: center; text-align: center; color: var(--ink); text-decoration: none; }
-.legal { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; } .legal a { color: #fff; min-height: 44px; display: grid; place-items: center; text-underline-offset: 3px; text-shadow: 0 1px 6px #050d24; }
+.legal { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; } .legal a { color: #fff; min-height: 44px; padding: 0 16px; border-radius: 12px; background: #14213dd9; display: grid; place-items: center; text-underline-offset: 3px; }
 .shot { margin: 0; position: relative; height: 150px; border-radius: 12px; overflow: hidden; background: #dfe6f4; } .shot img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .shot figcaption { position: absolute; right: 0; bottom: 0; max-width: 100%; padding: 2px 8px; font-size: 10px; color: #fff; background: #14213dcc; border-radius: 8px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ask .shot { height: min(150px, 20dvh); margin-bottom: 8px; } .viewIntro .shot { width: 100%; }
@@ -202,3 +202,4 @@ details summary { min-height: 44px; display: flex; align-items: center; font-wei
   .solo .viewSoloResult > .pass { width: 640px; align-self: center; } .solo .truth { font-size: 2.5rem; } .solo .asks { font-size: 1.15rem; }
 }
 #pin::placeholder { font: 400 1.15rem B612, sans-serif; letter-spacing: 0; }
+.hobby { justify-self: center; align-self: center; width: fit-content; max-width: 100%; margin-inline: auto; padding: 8px 16px; border-radius: 12px; background: #14213dd9; color: #fff; text-align: center; text-wrap: balance; }

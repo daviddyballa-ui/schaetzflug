@@ -207,7 +207,7 @@ function viewHome() {
         <a class="go wide sun" href="./host.html?neu">${t`Neues Spiel starten`}</a>
         ${open?.pin ? `<a class="second" href="./host.html">${t`Zurück zu Spiel ${esc(open.pin)}`}</a>` : ''}
       </section>
-    </div><nav class="legal"><a href="./bilder.html">${t`Bildnachweise`}</a></nav>`;
+    </div><p class="hobby">${t`Ein kostenloses Hobbyprojekt, ohne Werbung und ohne Anmeldung.`}</p><nav class="legal"><a href="./bilder.html">${t`Bildnachweise`}</a></nav>`;
 }
 function viewJoin() {
   return `<form id="join" novalidate>${pass(`

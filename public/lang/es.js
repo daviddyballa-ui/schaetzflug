@@ -304,6 +304,7 @@ export const ui = {
   "Im Weltall": "En el espacio",
   "Diesen Flug gibt es nicht mehr. Starte einfach einen neuen.": "Este vuelo ya no existe. Empieza uno nuevo.",
   "Bildnachweise": "Créditos de las fotos",
+  "Ein kostenloses Hobbyprojekt, ohne Werbung und ohne Anmeldung.": "Un proyecto hecho por afición y gratis, sin anuncios ni registro.",
   "Impressum": "Aviso legal",
   "Datenschutz": "Privacidad",
 };
