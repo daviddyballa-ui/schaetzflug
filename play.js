@@ -1,0 +1,476 @@
+import { $, $$, esc, num, FINISH, diffText, connect, store } from './common.js';
+import { OPTIONS, randomAvatar, headSvg, planeSvg } from './art.js';
+import { createSky } from './sky.js';
+
+const REVEAL_WAIT = 3800; // so lange läuft die Auflösung auf dem großen Bildschirm
+const app = $('#app'), sky = createSky($('#sky'));
+const digits = (s, n) => String(s ?? '').replace(/\D/g, '').slice(0, n);
+const metres = n => `${num(n)} m`;
+/** Zahl in Festbreite: Punkt und Komma enger, Einheit m oder s in normaler Schrift. Nur für fertig formatierte Zahlen. */
+const tight = text => text.replace(/[.,]/g, '<i>$&</i>').replace(/\s([ms])$/, '<span class="u">\u00a0$1</span>');
+
+const urlPin = digits(new URLSearchParams(location.search).get('pin'), 6);
+const form = { pin: urlPin, name: store.get('name', ''), showPin: urlPin.length !== 6, error: null, note: '' };
+let avatar = cleanAvatar(store.get('avatar'));
+let session = store.get('session');
+if (session && urlPin && session.pin !== urlPin) session = null;
+
+const noInput = round => ({ round, raw: '', sent: null, failed: false, resend: false });
+let state = null;       // letzter Stand vom Server
+let since = 0;          // Beginn der Phase nach eigener Uhr
+let screen = '';        // Schlüssel der gerade gebauten Ansicht
+let local = session ? 'connecting' : 'join'; // Ansicht, solange man nicht mitspielt
+let editing = null;     // Figur im Umbau (aus der Lobby)
+let waitingFor = null;  // 'pin' = PIN wird geprüft, 'join' = Beitritt läuft
+let input = noInput(0); // sent = abgeschickter Tipp, auch wenn der Server ihn noch nicht bestätigt hat
+let seenSession = false; // auf dieser Seite schon mitgespielt
+let taken = false;
+let clock, revealTimer;
+
+function cleanAvatar(av) {
+  const base = randomAvatar();
+  if (av) for (const [k, n] of Object.entries(OPTIONS)) if (Number.isInteger(av[k]) && av[k] >= 0 && av[k] < n) base[k] = av[k];
+  return base;
+}
+const say = text => { $('#live').textContent = text; };
+const me = () => state.players.find(p => p.id === state.me);
+const myGuess = () => state.guess ?? (input.round === state.round ? input.sent : null);
+
+// ---------- Verbindung ----------
+let netTimer;
+const net = connect({
+  onOpen() {
+    if (taken) return;
+    if (session) net.send({ t: 'join', pin: session.pin, token: session.token, resume: true });
+    else if (waitingFor === 'pin') askPin();
+    else if (waitingFor === 'join') sendJoin();
+  },
+  onStatus(ok, elsewhere) {
+    clearTimeout(netTimer);
+    if (elsewhere) { taken = true; $('#net').hidden = true; return render(); }
+    if (ok) $('#net').hidden = true;
+    else netTimer = setTimeout(() => { $('#net').hidden = false; }, 400);
+  },
+  onMessage(m) { handlers[m.t]?.(m); },
+});
+
+const handlers = {
+  joined(m) {
+    session = { pin: m.pin, token: m.token };
+    store.set('session', session);
+    seenSession = true; waitingFor = null;
+    input.resend = input.sent != null; // ging der Tipp beim Abbruch verloren?
+    form.pin = m.pin; form.error = null; form.note = '';
+  },
+  state(m) {
+    if (!session || m.pin !== session.pin || taken) return;
+    state = m;
+    since = Date.now() - m.sinceMs;
+    if (m.phase === 'lobby') input = noInput(0); // neues Spiel, alte Tipps vergessen
+    if (input.resend) {
+      input.resend = false;
+      if (m.phase === 'question' && m.guess == null && input.round === m.round) sendGuess();
+    }
+    if (editing && m.phase !== 'lobby') finishEdit(); // Spiel geht los: Figur so übernehmen, wie sie ist
+    render();
+  },
+  error(m) {
+    if (m.code === 'answer') { // Tipp kam nicht an: Ziffern stehen noch da
+      if (state && state.guess == null) { input.sent = null; input.failed = true; render(); }
+      return;
+    }
+    if (session) { // Wiedereinstieg hat nicht geklappt
+      if (m.code === 'gone' || m.code === 'pin') dropSession(seenSession ? 'Das Spiel gibt es nicht mehr. Gib eine neue PIN ein.' : '', seenSession);
+      return;
+    }
+    if (waitingFor === 'pin' && m.code === 'gone') { // PIN stimmt
+      waitingFor = null; form.error = null; form.note = ''; local = 'build';
+      return render();
+    }
+    waitingFor = null; local = 'join';
+    form.error = { code: m.code === 'name' ? 'name' : 'pin', text: m.text };
+    if (form.error.code === 'pin') form.showPin = true;
+    screen = '';
+    render();
+    const field = $(`#${form.error.code}`);
+    field?.focus(); field?.select();
+  },
+  kicked() { dropSession('Du bist nicht mehr in der Runde. Du kannst wieder einsteigen.'); },
+};
+
+function dropSession(note = '', forgetPin = false) {
+  session = null; state = null; editing = null; waitingFor = null;
+  store.set('session', null);
+  input = noInput(0);
+  if (forgetPin) { form.pin = ''; form.showPin = true; }
+  form.note = note; form.error = null; local = 'join'; screen = '';
+  render();
+  if (note) say(note);
+}
+// Ein Wiedereinstieg ohne Schlüssel verrät, ob es die PIN gibt, ohne beizutreten.
+const askPin = () => net.send({ t: 'join', pin: form.pin, resume: true });
+const sendJoin = () => net.send({ t: 'join', pin: form.pin, name: form.name, av: avatar });
+
+// ---------- Ansicht wählen ----------
+function pick() {
+  if (taken) return ['taken', viewTaken];
+  if (!state) return { join: ['join', viewJoin], build: ['build', viewBuild], connecting: ['connecting', viewConnecting] }[local];
+  const at = `${state.phase}:${state.round}`;
+  if (state.phase === 'lobby') return editing ? ['edit', viewBuild] : ['lobby', viewLobby, updateLobby];
+  if (state.phase === 'question') return myGuess() == null ? [at + ':ask', viewAsk, showGuess] : [at + ':sent', viewSent, updateSent];
+  if (state.phase === 'reveal') {
+    const left = REVEAL_WAIT - (Date.now() - since);
+    if (left > 0) { revealTimer = setTimeout(render, left + 20); return [at + ':wait', viewLook]; }
+    return [at + ':result', viewResult];
+  }
+  if (state.phase === 'final') { // erst das Treppchen auf dem großen Bildschirm, dann der eigene Platz
+    const left = 4200 - (Date.now() - since);
+    if (left > 0) { revealTimer = setTimeout(render, left + 20); return ['final:wait', viewLook]; }
+  }
+  return { intro: [at, viewIntro], board: [at, viewBoard, updateBoard], final: ['final', viewFinal, updateFinal] }[state.phase];
+}
+/** Baut nur bei einer neuen Ansicht neu auf. Sonst wird höchstens nachgetragen, was sich geändert hat. */
+function render() {
+  clearTimeout(revealTimer);
+  const [key, view, update] = pick();
+  if (key !== screen) {
+    screen = key;
+    clearInterval(clock);
+    app.className = 'screen ' + view.name;
+    app.innerHTML = view();
+    app.scrollTop = 0;
+    after[view.name]?.();
+  }
+  update?.();
+  sky.set(!state || state.phase === 'lobby' ? 0 : state.phase === 'final' ? 1 : state.round / state.rounds);
+}
+const after = {};
+
+const head = right => `<header class="bar"><b>Frage ${state.round} von ${state.rounds}</b><span>${right ?? esc(state.q.cat)}</span></header>`;
+const pass = (top, stub, cls = '') => `<div class="pass ${cls}"><div class="pass-top">${top}</div><div class="pass-stub">${stub}</div></div>`;
+
+// ---------- Beitreten ----------
+function viewConnecting() { return '<div class="card center"><p>Verbinde…</p></div>'; }
+function viewTaken() {
+  return `<div class="card center"><h1>Woanders offen</h1><p>Das Spiel läuft schon in einem anderen Tab. Spiel dort weiter oder hol es hierher.</p>
+    <button class="go wide" data-do="reload">Hier weiterspielen</button></div>`;
+}
+after.viewTaken = () => say('Das Spiel ist in einem anderen Tab offen.');
+
+const problem = code => `<p class="problem" id="${code}-problem" role="alert">${form.error?.code === code ? esc(form.error.text) : ''}</p>`;
+const invalid = code => (form.error?.code === code ? 'aria-invalid="true"' : '') + ` aria-describedby="${code}-problem"`;
+function viewJoin() {
+  return `<form id="join" novalidate>${pass(`
+      <h1>Schätzflug</h1>
+      <p class="soft">Schätz die Zahl. Wer am nächsten dran ist, fliegt am höchsten.</p>`, `
+      ${form.note ? `<p class="note">${esc(form.note)}</p>` : ''}
+      ${form.showPin ? `<label for="pin">PIN vom großen Bildschirm</label>
+      <input id="pin" class="mono" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="next" value="${esc(form.pin)}" ${invalid('pin')}>${problem('pin')}`
+      : `<p class="known">PIN <span class="mono">${esc(form.pin)}</span></p>`}
+      <label for="name">Dein Name</label>
+      <input id="name" maxlength="14" autocomplete="nickname" autocapitalize="words" spellcheck="false" enterkeyhint="go" value="${esc(form.name)}" ${invalid('name')}>${problem('name')}
+      <button class="go wide">Weiter</button>`)}
+    ${urlPin ? '' : '<a class="quiet" href="./host.html">Neues Spiel auf diesem Gerät zeigen</a>'}</form>`;
+}
+function fail(code, text) {
+  form.error = { code, text };
+  for (const c of ['pin', 'name']) {
+    const field = $('#' + c), out = $(`#${c}-problem`);
+    if (!field) continue;
+    out.textContent = c === code ? text : '';
+    c === code ? field.setAttribute('aria-invalid', 'true') : field.removeAttribute('aria-invalid');
+  }
+  $('#' + code)?.focus();
+}
+app.addEventListener('submit', e => {
+  e.preventDefault();
+  if (waitingFor) return;
+  form.name = $('#name').value.replace(/\s+/g, ' ').trim();
+  if ($('#pin')) form.pin = digits($('#pin').value, 6);
+  if (form.pin.length !== 6) return fail('pin', 'Die PIN hat 6 Ziffern.');
+  if (!form.name) return fail('name', 'Gib noch deinen Namen ein.');
+  store.set('name', form.name);
+  waitingFor = 'pin';
+  $('button.go').textContent = 'Prüfe PIN…';
+  askPin(); // ohne Verbindung holt onOpen das nach
+});
+app.addEventListener('input', e => {
+  if (e.target.id === 'pin') { const v = digits(e.target.value, 6); if (v !== e.target.value) e.target.value = v; form.pin = v; }
+  if (e.target.id === 'name') form.name = e.target.value;
+});
+
+// ---------- Figur ----------
+const TABS = { color: 'Flugzeug', skin: 'Haut', hair: 'Haare', hairColor: 'Haarfarbe', face: 'Gesicht', hat: 'Hut' };
+const NAMES = {
+  color: ['Orange', 'Gelb', 'Grün', 'Hellblau', 'Rosa', 'Lila', 'Rot', 'Weiß', 'Türkis', 'Hellgrün', 'Blau', 'Braun'],
+  hair: ['Keine Haare', 'Kurz', 'Stachelig', 'Lang', 'Halblang', 'Locken', 'Dutt', 'Zöpfe', 'Afro'],
+  hairColor: ['Schwarz', 'Braun', 'Hellbraun', 'Blond', 'Rot', 'Grau', 'Weiß', 'Rosa'],
+  face: ['Lächeln', 'Lachen', 'Brille', 'Sonnenbrille', 'Zwinkern', 'Sommersprossen', 'Bart', 'Schnurrbart'],
+  hat: ['Kein Hut', 'Weihnachtsmütze', 'Fliegerhaube', 'Krone', 'Partyhut', 'Wollmütze', 'Geweih', 'Kopfhörer', 'Blume'],
+};
+const DICE = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5" fill="#fff"/><g fill="#14213d"><circle cx="7.500" cy="7.500" r="2"/><circle cx="16.500" cy="7.500" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="7.500" cy="16.500" r="2"/><circle cx="16.500" cy="16.500" r="2"/></g></svg>';
+let tab = 'color';
+const figure = () => editing || avatar;
+function viewBuild() {
+  return `<header class="bar"><button class="link" data-do="back">Zurück</button><button class="link" data-do="dice">${DICE}Zufall</button></header>
+    <h1 class="sr" tabindex="-1">Bau deine Figur</h1>
+    <div class="preview" id="preview"></div>
+    <div class="card builder"><div class="tabs" role="tablist" aria-label="Was willst du ändern?">${Object.entries(TABS).map(([k, t]) =>
+      `<button role="tab" id="tab-${k}" data-tab="${k}" aria-controls="options">${t}</button>`).join('')}</div>
+      <div class="options" id="options" role="tabpanel"></div></div>
+    <button class="go wide" data-do="fly">${editing ? 'Fertig' : 'Losfliegen'}</button>`;
+}
+after.viewBuild = () => { drawTab(); drawPreview(); $('h1').focus({ preventScroll: true }); };
+function drawPreview() { $('#preview').innerHTML = `<div class="bob">${planeSvg(figure())}</div>`; }
+function drawTab() {
+  const av = figure();
+  for (const b of $$('[data-tab]')) { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }
+  const bald = tab === 'hairColor' && !av.hair && av.face < 6;
+  const thumb = n => {
+    const x = { ...av, [tab]: n };
+    if (tab === 'color') return planeSvg(x);
+    if (tab !== 'hat') x.hat = 0;
+    if (bald) x.hair = 1;
+    return headSvg(x).replace(/viewBox="[^"]*"/, `viewBox="${tab === 'hat' ? '-42 -66 84 100' : '-42 -49 84 86'}"`);
+  };
+  const box = $('#options'), count = OPTIONS[tab], cols = count > 9 || count === 8 ? 4 : 3;
+  box.style.gridTemplate = `${bald ? 'auto ' : ''}repeat(${Math.ceil(count / cols)}, minmax(48px, 1fr)) / repeat(${cols}, 1fr)`;
+  box.setAttribute('aria-labelledby', 'tab-' + tab);
+  box.innerHTML = (bald ? '<p class="soft">Mit einer Frisur sieht man die Farbe.</p>' : '') + Array.from({ length: count }, (_, n) =>
+    `<button data-opt="${n}" aria-pressed="${av[tab] === n}" aria-label="${NAMES[tab]?.[n] ?? `${TABS[tab]} ${n + 1}`}">${thumb(n)}</button>`).join('');
+  box.scrollTop = 0;
+}
+function finishEdit() {
+  avatar = editing; editing = null;
+  store.set('avatar', avatar);
+  net.send({ t: 'avatar', av: avatar });
+  me().av = avatar; // sofort zeigen, der Server bestätigt gleich
+}
+app.addEventListener('keydown', e => {
+  if (!e.target.dataset.tab) return;
+  const keys = Object.keys(TABS), step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  tab = keys[(keys.indexOf(tab) + step + keys.length) % keys.length];
+  drawTab(); $('#tab-' + tab).focus();
+});
+
+const actions = {
+  reload: () => location.reload(),
+  back() { if (editing) editing = null; else { local = 'join'; waitingFor = null; } render(); },
+  dice() { const r = randomAvatar(); if (editing) editing = r; else avatar = r; drawPreview(); drawTab(); },
+  fly(b) {
+    if (editing) { finishEdit(); return render(); }
+    if (waitingFor) return;
+    store.set('avatar', avatar);
+    waitingFor = 'join'; b.textContent = 'Steige ein…';
+    sendJoin();
+  },
+  edit() { editing = { ...me().av }; render(); },
+  leave() { net.send({ t: 'leave' }); dropSession(); },
+  // Am Ende nur die Seite verlassen: So bleibt man auf dem Siegertreppchen stehen.
+  other() { store.set('session', null); location.href = './'; },
+  submit: () => submitGuess(),
+};
+app.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.do) return actions[b.dataset.do](b);
+  if (b.dataset.tab) { tab = b.dataset.tab; return drawTab(); }
+  if (b.dataset.opt) {
+    figure()[tab] = Number(b.dataset.opt);
+    for (const o of $$('[data-opt]')) o.setAttribute('aria-pressed', o === b);
+    return drawPreview();
+  }
+  // Tasten reagieren schon beim Antippen; der Klick zählt nur für Tastatur und Vorleser.
+  if (b.dataset.key) { if (b.pressed) b.pressed = false; else type(b.dataset.key); }
+});
+
+// ---------- Lobby ----------
+function viewLobby() {
+  return pass(`<div id="mine" class="mine"></div><h1 id="myname"></h1><p class="soft">Gleich geht’s los. Schau auf den großen Bildschirm.</p>
+      <div class="row"><button class="second" data-do="edit">Figur ändern</button><button class="second" data-do="leave">Verlassen</button></div>`,
+    '<h2 id="crew-title"></h2><ul class="crew" id="crew"></ul>');
+}
+after.viewLobby = () => say('Du bist dabei. Gleich geht’s los.');
+function updateLobby() {
+  const p = me(), look = JSON.stringify(p.av), mine = $('#mine');
+  if (mine.dataset.look !== look) { mine.dataset.look = look; mine.innerHTML = `<div class="bob">${planeSvg(p.av)}</div>`; }
+  $('#myname').textContent = p.name;
+  const others = state.players.filter(x => x.id !== p.id);
+  $('#crew-title').textContent = others.length ? `Mit dir ${others.length === 1 ? 'fliegt' : 'fliegen'}` : 'Noch bist du allein hier';
+  $('#crew').innerHTML = others.map(x => `<li class="${x.on ? '' : 'off'}">${headSvg(x.av)}<span>${esc(x.name)}</span></li>`).join('');
+}
+
+// ---------- Frage ----------
+function viewIntro() {
+  const { q } = state;
+  return `${head()}<div class="card center intro"><div class="mine small"><div class="bob">${planeSvg(me().av)}</div></div>
+    ${state.double ? '<p class="tag">Finale: doppelte Höhe</p>' : ''}
+    ${q.q ? `<h1 class="mid">${esc(q.q)}</h1><p class="soft">Lies schon mal, gleich läuft die Zeit.</p>` : `<h1>${esc(q.cat)}</h1>`}</div>`;
+}
+after.viewIntro = () => say(`Frage ${state.round} von ${state.rounds}.${state.double ? ' Finale: doppelte Höhe.' : ''} ${state.q.q ?? state.q.cat}`);
+
+const KEYS = ['1', '2', '3', 'del', '4', '5', '6', '7', '8', '9', '000', '0', ','];
+const KEY_LABEL = { del: 'Löschen', ',': 'Komma', '000': 'Drei Nullen' };
+const BACK = '<svg viewBox="0 0 28 20" width="30" height="22" aria-hidden="true"><path d="M9 2H24Q26 2 26 4V16Q26 18 24 18H9L2 10Z M13 7L19 13M19 7L13 13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+function viewAsk() {
+  if (input.round !== state.round) input = noInput(state.round);
+  const { q } = state;
+  return `${head('<span id="secs" class="mono"></span>')}<div class="time"><i id="time"></i></div>
+    <div class="card ask"><h1 id="q">${esc(q.q)}</h1></div>
+    <div class="card guess"><output id="guess" class="mono" aria-label="Dein Tipp"></output><span>${q.year ? 'Jahreszahl' : esc(q.u)}</span></div>
+    <div class="keys ${q.year ? 'year' : ''}">${KEYS.filter(k => !q.year || (k !== ',' && k !== '000')).map(k =>
+      `<button type="button" data-key="${k}" class="mono k-${k === ',' ? 'comma' : k}" ${KEY_LABEL[k] ? `aria-label="${KEY_LABEL[k]}"` : ''}>${k === 'del' ? BACK : k}</button>`).join('')}</div>
+    <button class="go wide" id="send" data-do="submit"></button>`;
+}
+after.viewAsk = () => {
+  fitQuestion(); tick();
+  clock = setInterval(tick, 100);
+  const { q } = state;
+  say(input.failed ? 'Dein Tipp kam nicht an. Schick ihn noch mal ab.'
+    : `Die Zeit läuft. ${q.q} ${q.year ? 'Gesucht ist eine Jahreszahl.' : q.u ? `Antwort in: ${q.u}.` : ''}`);
+};
+/** Lange Fragen kleiner setzen, damit alles ohne Scrollen passt. */
+function fitQuestion() {
+  const q = $('#q'), box = q?.parentElement;
+  if (!box) return;
+  for (let size = 24; size >= 14; size--) {
+    q.style.fontSize = size + 'px';
+    if (box.scrollHeight <= box.clientHeight && app.scrollHeight <= app.clientHeight) break;
+  }
+}
+addEventListener('resize', fitQuestion);
+document.fonts?.addEventListener('loadingdone', fitQuestion);
+
+function tick() {
+  const left = Math.max(0, state.duration - (Date.now() - since)), bar = $('#time');
+  bar.style.transform = `scaleX(${state.duration ? Math.min(1, left / state.duration) : 0})`;
+  bar.classList.toggle('late', left < 5000);
+  const secs = `${Math.ceil(left / 1000)} s`, out = $('#secs');
+  if (out.dataset.s !== secs) { out.dataset.s = secs; out.innerHTML = tight(secs); }
+}
+
+/** "12345,5" -> "12.345,5"; Jahreszahlen ohne Punkt. */
+function pretty(raw, year) {
+  if (year) return raw;
+  const [whole, dec] = raw.split(',');
+  return whole.replace(/\B(?=(\d{3})+$)/g, '.') + (dec === undefined ? '' : ',' + dec);
+}
+const widthOf = text => text.length - .4 * (text.match(/[.,]/g)?.length ?? 0);
+const guessValue = raw => (/^\d+(,\d*)?$/.test(raw) ? Number(raw.replace(',', '.')) : NaN);
+function showGuess() {
+  const text = pretty(input.raw, state.q.year), out = $('#guess'), b = $('#send');
+  out.innerHTML = tight(text || '0');
+  out.classList.toggle('empty', !text);
+  out.style.setProperty('--n', widthOf(text || '0'));
+  b.disabled = !text;
+  b.textContent = input.failed ? 'Kam nicht an. Noch mal senden' : 'Tipp abgeben';
+}
+const canType = () => state?.phase === 'question' && myGuess() == null;
+function type(key) {
+  if (!canType()) return;
+  const { year } = state.q;
+  let { raw } = input;
+  if (key === 'del') raw = raw.slice(0, -1);
+  else if (key === ',') { if (!year && !raw.includes(',')) raw = (raw || '0') + ','; }
+  else for (const d of key) {
+    const [whole, dec] = raw.split(',');
+    if (dec !== undefined ? dec.length >= 3 : whole.length >= (year ? 4 : 13)) break;
+    raw = raw === '0' ? d : raw + d; // keine führenden Nullen
+  }
+  input.raw = raw;
+  showGuess();
+}
+const sendGuess = () => net.send({ t: 'answer', guess: input.sent, round: input.round });
+/** Zeigt den Tipp sofort als abgegeben. Ohne Verbindung geht er beim Wiedereinstieg noch mal raus. */
+function submitGuess() {
+  const guess = guessValue(input.raw);
+  if (!canType() || !Number.isFinite(guess)) return;
+  input.sent = guess; input.failed = false;
+  sendGuess();
+  render();
+}
+app.addEventListener('pointerdown', e => { const b = e.target.closest('[data-key]'); if (b && !e.button) { b.pressed = true; type(b.dataset.key); } });
+app.addEventListener('pointercancel', e => { const b = e.target.closest('[data-key]'); if (b) b.pressed = false; });
+// Tasten nehmen beim Antippen keinen Fokus, sonst würde Enter die letzte Ziffer wiederholen.
+app.addEventListener('mousedown', e => { if (e.target.closest('[data-key]')) e.preventDefault(); });
+addEventListener('keydown', e => {
+  if (!screen.endsWith(':ask') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (/^\d$/.test(e.key)) type(e.key);
+  else if (e.key === ',' || e.key === '.' || e.key === 'Decimal') type(',');
+  else if (e.key === 'Backspace') type('del');
+  else if (e.key === 'Enter' && !e.target.closest?.('button')) submitGuess();
+  else return;
+  e.preventDefault();
+});
+
+const size = text => `style="--n:${widthOf(text)}"`;
+const figureOf = (n, q) => `<span class="mono number" ${size(num(n, q.year))}>${tight(num(n, q.year))}</span>${q.u ? `<span class="unit">${esc(q.u)}</span>` : ''}`;
+function viewSent() {
+  return `${head()}<div class="card center"><p class="soft">Dein Tipp</p><p>${figureOf(myGuess(), state.q)}</p><h1 class="mid">Warte auf die anderen</h1><p id="done" class="soft"></p></div>`;
+}
+after.viewSent = () => say('Dein Tipp ist abgegeben. Warte auf die anderen.');
+function updateSent() {
+  const done = p => p.answered || p.id === state.me, here = state.players.filter(p => p.on || done(p));
+  $('#done').textContent = `${here.filter(done).length} von ${here.length} fertig`;
+}
+
+// ---------- Auflösung ----------
+function viewLook() { return `${head()}<div class="card center"><div class="mine small"><div class="bob">${planeSvg(me().av)}</div></div><h1>Schau auf den großen Bildschirm</h1></div>`; }
+after.viewLook = () => say('Schau auf den großen Bildschirm.');
+
+const place = (n, shared) => `${shared ? 'Geteilter Platz' : 'Platz'} ${n}`;
+function viewResult() {
+  const { q, results } = state, r = results.find(x => x.id === state.me);
+  const answer = `<p class="soft">Richtig ist</p><p>${figureOf(q.a, q)}</p>`;
+  const info = q.i ? `<p class="info">${esc(q.i)}</p>` : '';
+  if (!r) {
+    return `${head()}${pass(answer, `<p><b>Diesmal ohne Tipp von dir.</b> ${state.round < state.rounds ? 'Bei der nächsten Frage fliegst du wieder mit.' : 'Das war die letzte Frage.'}</p>${info}`)}`;
+  }
+  const line = (label, value) => `<div><dt>${label}</dt><dd class="mono">${tight(value)}</dd></div>`;
+  return `${head()}${pass(`${answer}
+      <p class="own">Dein Tipp: <b>${num(r.guess, q.year)}</b>, ${diffText(r, q)}</p>`, `
+      <div class="verdict"><h1 class="mid">${FINISH[r.tier]}</h1><p>${place(r.rank, results.some(x => x !== r && x.rank === r.rank))} von ${results.length}</p></div>
+      ${r.rank === 1 ? '<p class="tag">Du fliegst gerade über den großen Bildschirm</p>' : ''}
+      <dl>${line('Höhe für deinen Tipp', `+${metres(r.climb)}`)}
+      ${r.slow ? line('Abzug für die Zeit', `−${metres(r.slow)}`) : ''}
+      ${r.bonus ? line(r.tier === 'exakt' ? 'Bonus für die Punktlandung' : `Bonus für Platz ${r.rank}`, `+${metres(r.bonus)}`) : ''}
+      ${state.double ? line('Im Finale doppelt', '×2') : ''}
+      <div class="sum"><dt>Zusammen</dt><dd class="mono">${tight(`+${metres(r.points)}`)}</dd></div></dl>${info}`)}`;
+}
+after.viewResult = () => {
+  const { q, results } = state, r = results.find(x => x.id === state.me);
+  say(`Richtig ist ${num(q.a, q.year)} ${q.u}. ${r ? `Dein Tipp: ${num(r.guess, q.year)}, ${diffText(r, q)}. ${FINISH[r.tier]}, plus ${num(r.points)} Meter.` : 'Diesmal ohne Tipp von dir.'}`);
+};
+
+// ---------- Zwischenstand und Ende ----------
+function standing() {
+  const p = me(), others = state.players.filter(x => x !== p);
+  const above = others.filter(x => x.score > p.score).sort((a, b) => a.score - b.score);
+  const below = others.filter(x => x.score < p.score).sort((a, b) => b.score - a.score);
+  const shared = others.some(x => x.score === p.score);
+  const gap = above.length ? `Noch <b>${metres(above[0].score - p.score)}</b> bis ${esc(above[0].name)}`
+    : shared ? 'Ganz oben, aber nicht allein'
+    : below.length ? `Du führst mit <b>${metres(p.score - below[0].score)}</b> vor ${esc(below[0].name)}` : '';
+  return { p, n: above.length + 1, shared, gap };
+}
+function fill(html) { const box = $('#standing'); if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; } }
+function viewBoard() { return `${head('Zwischenstand')}<div class="card center"><div class="mine small"><div class="bob">${planeSvg(me().av)}</div></div><div id="standing"></div></div>`; }
+function updateBoard() {
+  const { p, n, shared, gap } = standing();
+  fill(`<h1>${place(n, shared)}</h1><p class="mono number" ${size(metres(p.score))}>${tight(metres(p.score))}</p>
+    <p class="soft">+${metres(p.score - p.prev)} mit der letzten Frage</p>${gap ? `<p class="gap">${gap}</p>` : ''}`);
+}
+after.viewBoard = () => { const { p, n, shared } = standing(); say(`${place(n, shared)} mit ${num(p.score)} Metern.`); };
+function viewFinal() {
+  return pass(`<div class="mine"><div class="bob">${planeSvg(me().av)}</div></div><div id="standing"></div>`,
+    '<p>Warte auf die nächste Runde. Du bist automatisch wieder dabei.</p><button class="second" data-do="other">Zu einem anderen Spiel</button>', 'center');
+}
+function updateFinal() {
+  const { p, n, shared } = standing();
+  fill(`<h1>${place(n, shared)} von ${state.players.length}</h1><p class="mono number" ${size(metres(p.score))}>${tight(metres(p.score))}</p><p class="soft">So hoch bist du geflogen, ${esc(p.name)}.</p>`);
+}
+after.viewFinal = () => { const { p, n, shared } = standing(); say(`Ende. ${place(n, shared)} mit ${num(p.score)} Metern.`); };
+
+render();
