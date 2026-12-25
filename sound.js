@@ -41,6 +41,7 @@ function build() {
   duck.connect(send); fxBus.connect(send); send.connect(room).connect(master);
   master.connect(comp).connect(clip).connect(c.destination);
   ctx = c;
+  c.onstatechange = () => sound.onchange?.();
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { wake(); pump(); });
 }
 function wake() {
@@ -241,11 +242,15 @@ export const sound = {
       wake();
     } catch { /* ohne Ton weiter */ }
   },
+  /** Ist wirklich etwas zu hören? Vor dem ersten Klick sperrt der Browser den Ton. */
+  get on() { return ctx?.state === 'running' && !sound.muted; },
+  onchange: null,
   toggle() {
-    sound.muted = !sound.muted;
+    sound.muted = sound.on;
     try { localStorage.setItem(KEY, sound.muted ? '1' : '0'); } catch { /* privater Modus */ }
     try { if (ctx) glide(master.gain, sound.muted ? 0 : 1, ctx.currentTime, 0.05); } catch { /* egal */ }
-    return sound.muted;
+    if (!sound.muted) sound.unlock();
+    sound.onchange?.();
   },
   music(name) {
     name = Object.hasOwn(SONGS, name ?? '') ? name : null;
