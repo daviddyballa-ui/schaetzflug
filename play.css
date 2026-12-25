@@ -58,6 +58,7 @@ form .go { margin-top: 10px; }
 .net[hidden] { display: none; } .net u { margin-left: .4em; text-underline-offset: .2em; }
 
 /* ---------- Startseite ---------- */
+.langs { align-self: flex-end; } .langs .lang { min-height: 44px; }
 .screen > .quiet { align-self: center; min-height: 44px; background: #14213dcc; font-size: .95rem; }
 .viewHome { max-width: 860px; gap: 22px; }
 .viewHome > .title { margin-top: auto; } .viewHome > .doors { margin-bottom: auto; }

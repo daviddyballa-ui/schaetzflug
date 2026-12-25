@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // Cutscene: Nahaufnahme, Reißschwenk, Verfolgung, Flug durch den Ring, Heldenbild.
 // Die Verfolgung gibt es in neun Fassungen. Allein: ring (Wolkenflug), dive (Sturzflug), storm (Gewitter).
 // Im Duell wird überholt: storm (Blitzschlag), race (Nachbrenner), ram (Rammstoß), loop (Looping über den Zweiten), turbo (Raketenstart), spiral (Schraube um den Zweiten), stall (Motorpanne).
@@ -84,7 +85,7 @@ export function playCutscene({ root, heroes, answerText, unit = '', exact, title
   // HIT: Flug durch den Ring. FALL: Der Verfolgte wird getroffen und steigt aus.
   const HIT = { ring: 3.3, dive: 4.2, storm: 6, race: 5.4, ram: 6.6, loop: 6.2, turbo: 6, spiral: 6, stall: 6 }[kind], FALL = rival ? { ram: 3.95, storm: 3.7 }[kind] ?? Infinity : Infinity, EJECT = FALL + .62;
   // BANG: Sprechblase im Moment des Überholens [Zeit, Text]
-  const BANG = { ram: [FALL, 'RUMMS!'], turbo: [3.42, 'WUSCH!'], stall: [2.75, 'PUFF!'] }[kind];
+  const BANG = { ram: [FALL, tr`RUMMS!`], turbo: [3.42, tr`WUSCH!`], stall: [2.75, tr`PUFF!`] }[kind];
   const END = HIT + (exact ? 4.7 : 3.2) + (FALL < 9 ? .3 : 0), all = rival ? [...crew, rival] : crew, cast = rival ? [rival, crew[0]] : crew, m = cast.length, Q = rival ? 1.65 : 1.3;
   const el = (cls, html = '', tag = 'div') => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
   const cb = el('', '', 'canvas'), cf = el('', '', 'canvas'), fleet = el('cs-fleet'), close = el('cs-close'), scrim = el('cs-scrim'), cap = el('cs-cap', '<h2></h2><p></p>'), bars = [el('cs-bar t'), el('cs-bar b')];

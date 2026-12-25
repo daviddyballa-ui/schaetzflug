@@ -28,3 +28,6 @@ button { border: 0; background: none; cursor: pointer; touch-action: manipulatio
 :is(.tile, .picks button).p0 { background: #c5371f; } :is(.tile, .picks button).p1 { background: #1d63c4; } :is(.tile, .picks button).p2 { background: #16784a; } :is(.tile, .picks button).p3 { background: #7a3db8; }
 
 .logo { display: block; width: 100%; height: auto; overflow: visible; }
+
+.lang { font: inherit; color: #fff; background: #0d1c3dcc; border: 0; border-radius: 10px; padding: .45em .7em; cursor: pointer; }
+.lang option { color: #14213d; background: #fff; }

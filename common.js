@@ -1,18 +1,18 @@
 import { URL_DB, KEY } from './config.js';
 import { RealtimeClient } from './vendor.js';
+import { t, number } from './i18n.js';
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const nf = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 3 });
-export const num = (n, year) => (year ? String(n) : nf.format(n));
+export const num = (n, year) => (year ? String(n) : number(n));
 export const withUnit = (n, q) => num(n, q.year) + (q.u ? ' ' + q.u : '');
 export const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const FINISH = { exakt: 'Punktlandung', landung: 'Im Landeanflug', kurs: 'Auf Kurs', abseits: 'Vom Kurs ab', verflogen: 'Verflogen' };
 export function diffText(r, q) {
-  if (!r.diff) return 'genau richtig';
+  if (!r.diff) return t`genau richtig`;
   const d = num(Math.abs(r.diff), q.year);
-  if (q.year) return `${d} ${d === '1' ? 'Jahr' : 'Jahre'} zu ${r.diff > 0 ? 'spät' : 'früh'}`;
-  return `${d} zu ${r.diff > 0 ? 'hoch' : 'niedrig'}`;
+  if (q.year) return r.diff > 0 ? (d === '1' ? t`${d} Jahr zu spät` : t`${d} Jahre zu spät`) : d === '1' ? t`${d} Jahr zu früh` : t`${d} Jahre zu früh`;
+  return r.diff > 0 ? t`${d} zu hoch` : t`${d} zu niedrig`;
 }
 /** Drehplan der Siegerehrung in Sekunden. Auch die Handys brauchen ihn: Sie verraten den eigenen Platz erst nach dem Film. */
 export function finaleTimes(places) {
