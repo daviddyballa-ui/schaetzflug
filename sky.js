@@ -8,7 +8,7 @@ const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t *
 const TAU = Math.PI * 2;
 const STOPS = [ // [oben, mitte, über dem Horizont, Horizont]
   [[13, 24, 62], [54, 64, 126], [142, 98, 148], [244, 158, 122]],
-  [[10, 24, 64], [30, 66, 122], [70, 110, 166], [120, 158, 204]],
+  [[10, 24, 64], [30, 66, 122], [74, 92, 168], [128, 130, 204]],
   [[5, 8, 30], [16, 28, 76], [38, 60, 122], [66, 94, 160]],
 ];
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -24,31 +24,68 @@ const poly = (g, pts, fill) => { g.fillStyle = fill; g.beginPath(); pts.forEach(
 const glow = (g, x, y, r, c, a) => { g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = grad(g, [[0, rgb(c, a)], [.35, rgb(c, a * .4)], [1, rgb(c, 0)]], x, y, 0, x, y, r); g.fillRect(x - r, y - r, r * 2, r * 2); g.restore(); };
 
 // ---------- Wolken ----------
-/** Ein Wolkenballen als Kugel im Mondlicht: heller Kern oben rechts, blauer Schatten unten links. */
-function ball(g, x, y, r, [light, mid, dark], edge = .84) {
-  g.fillStyle = grad(g, [[0, rgb(light)], [.42, rgb(mid)], [edge, rgb(dark)], [1, rgb(dark, 0)]], x + r * .34, y - r * .42, 0, x, y, r);
-  g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
-}
-const cloudSprite = rnd => layer(700, 320, 1, g => {
-  const balls = [];
-  for (let row = 0; row < 3; row++) for (let i = 0, n = 6 + row * 2; i < n; i++) {
-    const u = (i + .5 + (rnd() - .5) * .5) / n, hump = Math.sin(u * Math.PI);
-    balls.push([350 + (u - .5) * (380 + row * 110), 215 - (2 - row) * 46 * hump + (rnd() - .5) * 18, (34 + 48 * hump * (.75 + rnd() * .4)) * (1 - row * .12)]);
+// Wolken entstehen als Höhenrelief aus Kugeln und Rauschen und werden dann Punkt für Punkt vom Mond beleuchtet.
+// Das passiert klein und nur einmal, das weiche Vergrößern gehört zum Look.
+const hash = (x, y) => { let n = Math.imul(x, 374761393) + Math.imul(y, 668265263); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967295; };
+/** Rauschen, das sich nach px Feldern wiederholt (damit Streifen nahtlos bleiben). */
+function fbm(x, y, px, oct = 4) {
+  let v = 0, amp = .5;
+  for (let o = 0; o < oct; o++, x *= 2, y *= 2, px *= 2, amp *= .5) {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, u = fx * fx * (3 - 2 * fx), w = fy * fy * (3 - 2 * fy), x0 = ((xi % px) + px) % px, x1 = (x0 + 1) % px;
+    v += amp * ((hash(x0, yi + o * 57) * (1 - u) + hash(x1, yi + o * 57) * u) * (1 - w) + (hash(x0, yi + 1 + o * 57) * (1 - u) + hash(x1, yi + 1 + o * 57) * u) * w);
   }
-  balls.forEach(([x, y, r], i) => ball(g, x, y, r, [mix([196, 210, 246], [150, 168, 218], i / balls.length), [112, 130, 186], [58, 74, 132]], .7));
-  g.globalCompositeOperation = 'destination-out'; g.fillStyle = grad(g, [[0, 'rgba(0,0,0,0)'], [1, '#000']], 0, 205, 0, 292); g.fillRect(0, 200, 700, 120);
-});
-/** Nahtlos wiederholbarer Streifen Wolkenmeer. */
-const cloudSea = (W, H, scale, rnd, size, pal) => layer(Math.max(W * 1.4, 900), H * .5, scale, (g, w, h) => {
-  g.fillStyle = grad(g, [[0, rgb(pal[2], 0)], [.45, rgb(pal[2])], [1, rgb(mix(pal[2], [18, 28, 70], .5))]], 0, 0, 0, h); g.fillRect(0, h * .2, w, h);
-  for (let row = 0; row < 5; row++) {
-    const n = Math.round(w / (size * 1.05)), k = row / 4, p = [mix(pal[0], pal[1], k), mix(pal[1], pal[2], k * .8), mix(pal[2], [30, 42, 92], k * .5)];
-    for (let i = 0; i < n; i++) {
-      const x = ((i + rnd() * .9) / n) * w, r = size * (.55 + rnd() * .75) * (1 - k * .1), y = h * (.24 + k * .5) + Math.sin(x / w * TAU * 2 + row) * h * .035 + rnd() * size * .4;
-      for (const o of [-w, 0, w]) if (x + o > -r && x + o < w + r) ball(g, x + o, y, r, p, .8);
+  return v;
+}
+/** Weichzeichner in zwei Richtungen, zweimal: aus Geröll wird Watte. */
+function soften(f, W, H, r, wrap) {
+  let a = f, b = new Float32Array(W * H);
+  for (let pass = 0; pass < 4; pass++) {
+    const hor = pass % 2 === 0, n = hor ? W : H, m = hor ? H : W, st = hor ? 1 : W, row = hor ? W : 1, ix = i => (hor && wrap ? (i + n) % n : clamp(i, 0, n - 1));
+    for (let j = 0; j < m; j++) { let s = 0; for (let i = -r; i <= r; i++) s += a[j * row + ix(i) * st]; for (let i = 0; i < n; i++) { b[j * row + i * st] = s / (2 * r + 1); s += a[j * row + ix(i + r + 1) * st] - a[j * row + ix(i - r) * st]; } }
+    [a, b] = [b, a === f ? new Float32Array(W * H) : a];
+  }
+  return a;
+}
+/** balls: [x, y, r, vorn]; pal: [Licht, Mitte, Schatten]; solid füllt nach unten auf. */
+function cloudRelief(w, h, balls, pal, { wrap = false, solid = false, grain = .05, soft = .3, flat = 0 } = {}) {
+  const W = Math.ceil(w), H = Math.ceil(h), f = new Float32Array(W * H), cell = Math.max(1, Math.round(W * grain)), k = cell / W, big = balls.reduce((m, b) => Math.max(m, b[2]), 0);
+  const warp = new Float32Array(W * H); for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) warp[i] = fbm(x * k, y * k, cell) - .47;
+  for (const [bx, by, r, lift = 0] of balls) for (const o of wrap ? [-W, 0, W] : [0]) {
+    const cx = bx + o, x0 = Math.max(0, Math.floor(cx - r * 1.4)), x1 = Math.min(W, cx + r * 1.4), y0 = Math.max(0, Math.floor(by - r * 1.4)), y1 = Math.min(H, by + r * 1.4);
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const i = y * W + x, n = warp[i], q = 1 - ((x - cx) ** 2 + (y - by) ** 2) / (r * r) + n * 1.15;
+      if (q > 0) { const z = Math.sqrt(q) * r + lift + n * r * .16, d = f[i], m = r * .2, t = clamp(.5 + (z - d) / (2 * m)); f[i] = d * (1 - t) + z * t + m * t * (1 - t); }
     }
   }
-});
+  const sm = soften(f, W, H, Math.max(1, Math.round(big * (solid ? .055 : .1))), wrap), wide = soften(f, W, H, Math.max(2, Math.round(big * .4)), wrap);
+  return layer(w, h, 1, g => {
+    const img = g.createImageData(W, H), p = img.data, at = (x, y) => sm[clamp(y, 0, H - 1) * W + (wrap ? (x + W) % W : clamp(x, 0, W - 1))];
+    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+      const z = sm[i]; if (z <= .02) continue;
+      const e = 1, dx = (at(x + e, y) - at(x - e, y)) / 2, dy = (at(x, y + e) - at(x, y - e)) / 2, l = Math.hypot(dx, dy, .8);
+      // Mondlicht von oben rechts, Kuppen heller, Falten dunkler
+      const v = clamp(((solid ? .2 : .36) + (solid ? .72 : .5) * (dy * .72 - dx * .5) / l + (z - wide[i]) / big * .75 + warp[i] * .16) * (1 - (solid ? .62 : .5) * smooth(.3, .95, y / H)));
+      const [a1, b1, t] = v > .5 ? [pal[1], pal[0], (v - .5) * 2] : [pal[2], pal[1], v * 2], c = mix(a1, b1, t), j = i * 4;
+      p[j] = c[0]; p[j + 1] = c[1]; p[j + 2] = c[2]; p[j + 3] = 255 * smooth(0, big * soft, z * (1 + warp[i] * .9)) * (flat ? 1 - smooth(flat, 1, y / H) : 1);
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0); g.putImageData(img, 0, 0);
+  });
+}
+const cloudSprite = rnd => {
+  const balls = [], w = 360, h = 170;
+  for (let i = 0, n = 9; i < n; i++) { const u = (i + .5) / n, hump = Math.sin(u * Math.PI) ** .8; balls.push([w * (.13 + u * .74), h * .66 - rnd() * 8, 20 + hump * 22 + rnd() * 8]); }
+  for (let i = 0, n = 5 + rnd() * 3; i < n; i++) { const u = rnd(); balls.push([w * (.28 + u * .46), h * (.5 - Math.sin(u * Math.PI) * .16), 22 + rnd() * 20, 6]); }
+  return cloudRelief(w, h, balls, [[214, 224, 252], [122, 138, 196], [56, 70, 130]], { grain: .05, soft: .5, flat: .62 });
+};
+/** Nahtlos wiederholbarer Streifen Wolkenmeer. */
+const cloudSea = (W, H, scale, rnd, size, pal) => {
+  const w = Math.max(W * 1.4, 900), h = H * .5, q = Math.min(scale, .42), balls = [];
+  for (let row = 0; row < 5; row++) for (let i = 0, n = Math.round(w / size * (.95 - row * .08)); i < n; i++) {
+    const x = (i + rnd() * .9) / n * w, r = size * (.55 + rnd() ** 2 * 1.05) * (1 + row * .12);
+    balls.push([x * q, (h * (.4 + row * .14) + Math.sin(x / w * TAU * 2 + row) * h * .04 + rnd() * size * .5) * q, r * q, row * size * .3 * q]);
+  }
+  return { ...cloudRelief(w * q, h * q, balls, pal, { wrap: true, solid: true, grain: size > H * .09 ? .022 : .032, soft: .42 }), w, h };
+};
 
 // ---------- Landschaft ----------
 function mountains(W, H, scale, rnd, { n, height, tall, lit, shade, haze }) {
@@ -59,10 +96,14 @@ function mountains(W, H, scale, rnd, { n, height, tall, lit, shade, haze }) {
       const L = side(-1), R = side(1), ridge = Array.from({ length: 8 }, (_, i) => { const k = (i + 1) / 8; return [ph * (-.05 * k + (i % 2 ? .1 : -.07) * k ** .6), ph * k]; });
       const spurs = Array.from({ length: 5 }, (_, i) => { const k = .16 + i * .15 + rnd() * .05, x = -ph * p.s * k * (.35 + rnd() * .4); return [x, ph * k, ph * (.1 + rnd() * .1)]; });
       const rocks = Array.from({ length: 7 }, () => { const k = .3 + rnd() * .6; return [ph * p.s * k * (.15 + rnd() * .65), ph * k, ph * (.03 + rnd() * .05)]; });
+      const jag = Array.from({ length: 9 }, () => (rnd() - .5) * .1), cap = .3 + rnd() * .1;
       for (const o of [-w, 0, w]) {
         g.save(); g.translate(p.x + o, p.y);
-        poly(g, [[0, 0], ...R, ...L.toReversed()], grad(g, [[0, rgb(mix(shade, lit, .25))], [.6, rgb(shade)], [1, rgb(haze)]], 0, 0, 0, ph));
-        poly(g, [[0, 0], ...R, ...ridge.toReversed()], grad(g, [[0, rgb(lit)], [.45, rgb(mix(lit, shade, .35))], [1, rgb(haze)]], 0, 0, 0, ph));
+        poly(g, [[0, 0], ...R, ...L.toReversed()], grad(g, [[0, rgb(mix(shade, lit, .3))], [.6, rgb(shade)], [1, rgb(haze)]], 0, 0, 0, ph));
+        poly(g, [[0, 0], ...R, ...ridge.toReversed()], grad(g, [[0, rgb(lit)], [.45, rgb(mix(lit, shade, .5))], [1, rgb(haze)]], 0, 0, 0, ph));
+        // Schneekappe mit gezackter Kante, Schattenseite blau, Mondseite hell
+        const cut = [...L.toReversed(), [0, 0], ...R].filter(q => q[1] < ph * cap), zig = Array.from({ length: 9 }, (_, i) => { const k = i / 8, a = cut[0][0], z = cut.at(-1)[0]; return [z + (a - z) * k, ph * (cap + (i % 2 ? .13 : -.07) + jag[i])]; });
+        poly(g, [...cut, ...zig], rgb(mix(shade, lit, .55))); g.save(); g.beginPath(); [[0, 0], ...R, ...ridge.toReversed()].forEach(([x, y]) => g.lineTo(x, y)); g.clip(); poly(g, [...cut, ...zig], rgb(mix(lit, [255, 255, 255], .5))); g.restore();
         for (const [x, y, s] of spurs) poly(g, [[x, y], [x + s * .75, y + s * 1.7], [x + s * .1, y + s * 1.2], [x - s * .15, y + s * 2.1]], rgb(lit, .3));
         for (const [x, y, s] of rocks) poly(g, [[x, y], [x + s * .8, y + s * 1.6], [x + s * .25, y + s * 1.2], [x - s * .3, y + s * 1.9]], rgb(shade, .55));
         g.restore();
@@ -146,13 +187,13 @@ function village(W, H, scale, rnd, U) {
 // ---------- Himmelskörper ----------
 const moonSprite = r => layer(r * 10, r * 10, 1.5, (g, w) => {
   const c = w / 2; g.fillStyle = grad(g, [[0, 'rgba(255,240,206,.5)'], [.2, 'rgba(255,236,204,.34)'], [.45, 'rgba(190,206,255,.12)'], [1, 'rgba(170,190,255,0)']], c, c, r * .8, c, c, c); g.fillRect(0, 0, w, w);
-  g.strokeStyle = 'rgba(220,230,255,.09)'; g.lineWidth = r * .22; g.beginPath(); g.arc(c, c, r * 2.7, 0, TAU); g.stroke();
+  g.strokeStyle = 'rgba(220,230,255,.035)'; g.lineWidth = r * .22; g.beginPath(); g.arc(c, c, r * 2.7, 0, TAU); g.stroke();
   g.fillStyle = grad(g, [[0, '#fffdf2'], [.6, '#fff1cf'], [1, '#e9c99a']], c + r * .3, c - r * .35, 0, c, c, r * 1.05); g.beginPath(); g.arc(c, c, r, 0, TAU); g.fill(); g.clip();
   for (const [x, y, s] of [[-.4, -.25, .26], [.15, .35, .2], [-.15, .62, .13], [.45, -.1, .13], [-.62, .3, .15], [.05, -.55, .11], [.55, .42, .09]]) { g.fillStyle = 'rgba(206,164,112,.38)'; g.beginPath(); g.arc(c + x * r, c + y * r, s * r, 0, TAU); g.fill(); g.strokeStyle = 'rgba(255,255,244,.6)'; g.lineWidth = r * .03; g.beginPath(); g.arc(c + x * r, c + y * r, s * r, .3, 2.4); g.stroke(); }
 });
 const raySprite = rnd => layer(512, 512, 1, g => { // Lichtschächte vom Mond
   g.translate(256, 256);
-  for (let i = 0; i < 22; i++) { const a = rnd() * TAU, d = .03 + rnd() * .09; g.fillStyle = grad(g, [[0, 'rgba(255,240,214,.34)'], [.35, 'rgba(214,224,255,.13)'], [1, 'rgba(200,214,255,0)']], 0, 0, 20, 0, 0, 256); g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 256, a - d, a + d); g.fill(); }
+  for (let i = 0; i < 22; i++) { const a = rnd() * TAU, d = .03 + rnd() * .09; for (let k = 1; k <= 10; k++) { g.fillStyle = grad(g, [[0, 'rgba(255,240,214,.034)'], [.35, 'rgba(214,224,255,.013)'], [1, 'rgba(200,214,255,0)']], 0, 0, 20, 0, 0, 256); g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 256, a - d * k / 5, a + d * k / 5); g.fill(); } }
   g.globalCompositeOperation = 'destination-out'; g.fillStyle = grad(g, [[0, '#000'], [1, 'rgba(0,0,0,0)']], 0, 0, 14, 0, 0, 60); g.fillRect(-60, -60, 120, 120);
 });
 const starColor = r => ['255,255,255', '208,224,255', '255,236,206'][Math.floor(r * 3)];
@@ -252,7 +293,7 @@ export function createSky(canvas) {
 
     for (const o of clouds) {
       if (!reduce) { o.x -= dt * .011 * o.z ** 1.6 * speed; if (o.x < -.5) { o.x = 1.08 + rand() * .3; } }
-      const w = Math.max(W, 640) * .34 * o.z; g.globalAlpha = .2 + .26 * o.z; g.drawImage(baked.clouds[o.k].c, o.x * W, ((o.y + alt * .5) % 1.05) * H - w * .3, w, w * .457);
+      const w = Math.max(W, 640) * .34 * o.z; g.globalAlpha = .3 + .3 * o.z; g.drawImage(baked.clouds[o.k].c, o.x * W, ((o.y + alt * .5) % 1.05) * H - w * .3, w, w * .457);
     }
     const vy = H * .66 + drop * 1.5;
     if (vy < H) {
@@ -262,8 +303,8 @@ export function createSky(canvas) {
         g.globalAlpha = .5 * Math.sin(Math.min(1, q * 4) * Math.PI / 2) * (1 - q); spot(puff, x - q * q * sz * 1.8 + Math.sin(q * 9 + sx) * 3, vy + sy - q * sz * 2.6, sz * (.3 + q * 1.3));
       }
     }
-    const rise = smooth(.16, .72, alt); // Wolkenmeer steigt von unten ins Bild
-    if (rise > 0) { g.globalAlpha = 1; baked.sea.forEach((l, n) => strip(l, scroll * (.35 + n * .55), H * ([.64, .73, .83][n] + (1 - rise) * (.4 + n * .12)) + Math.sin(t / 3000 + n * 2) * H * .004)); }
+    const rise = smooth(.08, .6, alt); // Wolkenmeer steigt von unten ins Bild
+    if (rise > 0) { g.globalAlpha = 1; baked.sea.forEach((l, n) => strip(l, scroll * (.35 + n * .55), H * ([.58, .67, .77][n] + (1 - rise) * (.28 + n * .12)) + Math.sin(t / 3000 + n * 2) * H * .004)); }
 
     for (const f of snow) {
       if (!reduce) { f.y += dt * (.035 + .02 * f.z) * f.z; f.x -= dt * .014 * f.z * (1 + speed); if (f.y > 1.03) f.y = -.03; if (f.x < -.05) f.x = 1.05; }
