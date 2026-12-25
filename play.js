@@ -213,12 +213,13 @@ const NAMES = {
   hat: ['Kein Hut', 'Weihnachtsmütze', 'Fliegerhaube', 'Krone', 'Partyhut', 'Wollmütze', 'Geweih', 'Kopfhörer', 'Blume'],
 };
 const DICE = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5" fill="#fff"/><g fill="#14213d"><circle cx="7.500" cy="7.500" r="2"/><circle cx="16.500" cy="7.500" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="7.500" cy="16.500" r="2"/><circle cx="16.500" cy="16.500" r="2"/></g></svg>';
+const CAMERA = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 7H7.500L9 4.500H15L16.500 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18V9Q2 7 4 7Z" fill="#14213d"/><circle cx="12" cy="13" r="4.300" fill="#ffd23f"/><circle cx="12" cy="13" r="2.200" fill="#14213d"/></svg>';
 let tab = 'color';
 const figure = () => editing || avatar;
 function viewBuild() {
-  return `<header class="bar"><button class="link" data-do="back">Zurück</button><button class="link" data-do="dice">${DICE}Zufall</button></header>
+  return `<header class="bar"><button class="link" data-do="back">Zurück</button><button class="link selfie" data-do="selfie">${CAMERA}Selfie</button><button class="link" data-do="dice">${DICE}Zufall</button></header>
     <h1 class="sr" tabindex="-1">Bau deine Figur</h1>
-    <div class="preview" id="preview"></div>
+    <div class="preview" id="preview"></div><p class="hint" id="hint" role="status" hidden></p>
     <div class="card builder"><div class="tabs" role="tablist" aria-label="Was willst du ändern?">${Object.entries(TABS).map(([k, t]) =>
       `<button role="tab" id="tab-${k}" data-tab="${k}" aria-controls="options">${t}</button>`).join('')}</div>
       <div class="options" id="options" role="tabpanel"></div></div>
@@ -264,6 +265,7 @@ app.addEventListener('keydown', e => {
 const actions = {
   reload: () => location.reload(),
   back() { if (editing) editing = null; else { local = 'join'; waitingFor = null; } render(); },
+  selfie() { $('#selfie').click(); },
   dice() { const r = randomAvatar(); if (editing) editing = r; else avatar = r; drawPreview(); drawTab(); },
   fly(b) {
     if (editing) { finishEdit(); return render(); }
@@ -278,6 +280,30 @@ const actions = {
   other() { store.set('session', null); location.href = './'; },
   submit: () => submitGuess(),
 };
+
+// ---------- Selfie ----------
+// Das Foto wird nur hier im Speicher angesehen, nie verschickt oder abgelegt. Übrig bleiben die Zahlen der Figur.
+let selfieRun = 0;
+$('#selfie').addEventListener('change', async e => {
+  const file = e.target.files[0], run = ++selfieRun; e.target.value = '';
+  if (!file || !$('#hint')) return;
+  const target = figure(), button = $('[data-do=selfie]');
+  const hint = text => { if (run === selfieRun && $('#hint')) { $('#hint').textContent = text; $('#hint').hidden = !text; } };
+  button.disabled = true;
+  hint('Ich sehe mir dein Foto an. Es bleibt auf deinem Handy.');
+  const slow = setTimeout(() => hint('Beim ersten Mal lade ich noch die Gesichtserkennung. Gleich geht’s los.'), 3500);
+  try {
+    const { lookAt } = await import('./selfie.js');
+    const look = await lookAt(file);
+    if (run !== selfieRun || figure() !== target) return;
+    if (!look) return hint('Ich finde kein Gesicht. Schau gerade in die Kamera und achte auf gutes Licht.');
+    Object.assign(target, look);
+    tab = 'skin'; // Licht und Schatten täuschen, darum fragen wir beim Hautton nach.
+    if ($('#preview')) { drawPreview(); drawTab(); }
+    hint('Das bist du! Stimmt der Hautton? Sonst tippe unten den richtigen an.');
+  } catch (err) { console.error(err); hint('Das Selfie klappt auf diesem Handy gerade nicht. Bau deine Figur unten selbst.'); }
+  finally { clearTimeout(slow); button.disabled = false; }
+});
 app.addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
