@@ -13,6 +13,12 @@
 #cine .cs-shot.focus .lid { opacity: 1; }
 #cine .cs-shot.focus .brow.l { transform: translate(1.5px, 3px) rotate(17deg); }
 #cine .cs-shot.focus .brow.r { transform: translate(-1.5px, 3px) rotate(-17deg); }
+#cine .cs-plane.empty .pilot { visibility: hidden; }
+#cine .cs-name { position: absolute; transform: translateX(-50%); padding: .3em .8em; max-width: 46%; border-radius: .5em; background: #fff; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 .15em .6em #0006; }
+/* Fallschirm: Der Nullpunkt liegt am Gurt des Piloten */
+#cine .cs-chute { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
+#cine .cs-chute > svg { position: absolute; width: calc(var(--h) * .82); height: calc(var(--h) * .54); left: calc(var(--h) * -.41); bottom: calc(var(--h) * -.05); transform-origin: 50% 92%; overflow: visible; }
+#cine .cs-chute > div svg { position: absolute; height: calc(var(--h) * .5); left: calc(var(--h) * -.13); top: calc(var(--h) * -.12); overflow: visible; }
 #cine .cs-bar { position: absolute; left: 0; right: 0; height: calc(8.5% + 3px); background: #060a1e; will-change: transform; }
 #cine .cs-bar.t { top: -3px; }
 #cine .cs-bar.b { bottom: -3px; }
@@ -20,4 +26,11 @@
 #cine .cs-cap { position: absolute; left: 5%; right: 5%; bottom: 11%; text-align: center; color: #fff; opacity: 0; will-change: transform, opacity; }
 #cine .cs-cap h2 { margin: 0; line-height: 1.08; letter-spacing: -.02em; text-wrap: balance; overflow-wrap: anywhere; text-shadow: 0 .05em 0 #0a1230, 0 .08em .5em #0a1230cc; }
 #cine .cs-cap p { margin: .35em 0 0; line-height: 1.25; text-wrap: balance; text-shadow: 0 .06em .5em #0a1230; }
+/* Siegerehrung */
+#cine .fi-head { position: absolute; left: 5%; right: 5%; bottom: 11%; text-align: center; color: #fff; opacity: 0; will-change: transform, opacity; }
+#cine .fi-head h2 { margin: 0; line-height: 1.06; letter-spacing: -.02em; text-wrap: balance; overflow-wrap: anywhere; filter: drop-shadow(0 .05em 0 #0a1230) drop-shadow(0 .05em .15em #0a1230); }
+#cine .fi-head p { margin: .3em 0 0; font-weight: 700; line-height: 1.2; text-shadow: 0 .06em .5em #0a1230; }
+#cine .fi-head.open h2, #cine .fi-head.gold h2 { color: var(--sun); }
+#cine .fi-head.m3 h2 { color: #ffc79a; } #cine .fi-head.m2 h2 { color: #e6edfb; }
+#cine .fi-crown { position: absolute; left: 0; top: 0; transform-origin: 50% 60%; will-change: transform; } #cine .fi-crown svg { display: block; width: 100%; }
 #hud { transition: opacity .3s; } #hud:has(~ #cine:not([hidden])) { opacity: 0; pointer-events: none; }

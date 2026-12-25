@@ -1,24 +1,25 @@
-// Cutscene: Nahaufnahme, Reißschwenk, Verfolgung durch Wolken, Flug durch den Ring, Heldenbild.
+// Cutscene: Nahaufnahme, Reißschwenk, Verfolgung, Flug durch den Ring, Heldenbild.
+// Die Verfolgung gibt es in fünf Fassungen: ring (Wolkenflug), dive (Sturzflug), storm (Gewitter), race (Nachbrenner), ram (Rammstoß).
 // Eine einzige Uhr treibt alles an. So räumt skip() mit einem Handgriff auf, und jeder Moment lässt sich prüfen.
-import { planeSvg, PLANES } from './art.js';
+import { planeSvg, figureSvg, PLANES } from './art.js';
 import { cloudSprite } from './sky.js';
 
-const TAU = Math.PI * 2, HIT = 3.3, GOLD = '#ffd23f';
-const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t;
-const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
-const out = (a, b, v) => 1 - (1 - clamp((v - a) / (b - a))) ** 3;
-const back = (a, b, v) => { const t = clamp((v - a) / (b - a)) - 1; return 1 + 2.4 * t * t * t + 1.4 * t * t; };
-const canvas = (w, h, draw) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); draw(c.getContext('2d'), c.width, c.height); return c; };
+export const TAU = Math.PI * 2, GOLD = '#ffd23f';
+export const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t;
+export const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+export const out = (a, b, v) => 1 - (1 - clamp((v - a) / (b - a))) ** 3;
+export const back = (a, b, v) => { const t = clamp((v - a) / (b - a)) - 1; return 1 + 2.4 * t * t * t + 1.4 * t * t; };
+export const canvas = (w, h, draw) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); draw(c.getContext('2d'), c.width, c.height); return c; };
 const hex = (c, a) => c + Math.round(clamp(a) * 255).toString(16).padStart(2, '0');
-const glowDot = c => canvas(64, 64, g => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, hex(c, 1)); r.addColorStop(.3, hex(c, .5)); r.addColorStop(1, hex(c, 0)); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
+export const glowDot = c => canvas(64, 64, g => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, hex(c, 1)); r.addColorStop(.3, hex(c, .5)); r.addColorStop(1, hex(c, 0)); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
 /** Weicher Strahlenkranz hinter den Helden. */
-const sunburst = c => canvas(512, 512, g => { g.translate(256, 256); for (let i = 0; i < 14; i++) for (let k = 1; k < 6; k++) { const a = i / 14 * TAU, r = g.createRadialGradient(0, 0, 20, 0, 0, 256); r.addColorStop(0, hex(c, .22)); r.addColorStop(1, hex(c, 0)); g.fillStyle = r; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 256, a - .026 * k, a + .026 * k); g.fill(); } });
+export const sunburst = c => canvas(512, 512, g => { g.translate(256, 256); for (let i = 0; i < 14; i++) for (let k = 1; k < 6; k++) { const a = i / 14 * TAU, r = g.createRadialGradient(0, 0, 20, 0, 0, 256); r.addColorStop(0, hex(c, .22)); r.addColorStop(1, hex(c, 0)); g.fillStyle = r; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 256, a - .026 * k, a + .026 * k); g.fill(); } });
 let clouds; // Wolkenbilder einmal rechnen, dann behalten
-const getClouds = () => (clouds ??= [11, 23, 37].map(s => cloudSprite(() => (s = (s * 16807) % 2147483647) / 2147483647).c));
+export const getClouds = () => (clouds ??= [11, 23, 37].map(s => cloudSprite(() => (s = (s * 16807) % 2147483647) / 2147483647).c));
 setTimeout(getClouds, 1500);
 
 /** Weiche Bahn durch Stützpunkte [zeit, ...werte]. */
-function track(keys, t) {
+export function track(keys, t) {
   if (t <= keys[0][0]) return keys[0].slice(1);
   const n = keys.length - 1; if (t >= keys[n][0]) return keys[n].slice(1);
   const i = keys.findIndex(k => k[0] > t) - 1, a = keys[i], b = keys[i + 1], p = keys[i - 1] ?? a, q = keys[i + 2] ?? b, h = b[0] - a[0], u = (t - a[0]) / h;
@@ -27,6 +28,16 @@ function track(keys, t) {
     return (2 * u ** 3 - 3 * u * u + 1) * a[v] + (u ** 3 - 2 * u * u + u) * m0 + (3 * u * u - 2 * u ** 3) * b[v] + (u ** 3 - u * u) * m1;
   });
 }
+
+/** Gezackte Sprechblase für den Zusammenstoß. */
+const boomStar = (text, h, D) => canvas(h * 2.6 * D, h * 1.7 * D, g => {
+  g.scale(D, D); g.translate(h * 1.3, h * .85);
+  const star = (k, c) => { g.fillStyle = c; g.beginPath(); for (let i = 0; i < 26; i++) { const a = i / 26 * TAU, q = (i % 2 ? .66 : 1 - (i * 7 % 5) * .05) * k; g.lineTo(Math.cos(a) * h * 1.2 * q, Math.sin(a) * h * .78 * q); } g.fill(); };
+  star(1, '#14213d'); star(.93, '#ff6b35'); star(.76, GOLD);
+  g.rotate(-.09); g.textAlign = 'center'; g.font = `700 ${h * .44}px B612, 'Trebuchet MS', sans-serif`; g.lineJoin = 'round'; g.lineWidth = h * .07; g.strokeStyle = '#fff'; g.strokeText(text, 0, h * .16); g.fillStyle = '#c2261f'; g.fillText(text, 0, h * .16);
+});
+/** Fallschirm, unter dem der Pilot winkt. */
+const chuteSvg = av => { const [c, d] = PLANES[av.color]; return `<svg viewBox="-100 -120 200 132" aria-hidden="true"><path d="M-92 -38L-9 8M-48 -30L-6 8M48 -30L6 8M92 -38L9 8" stroke="#e8edff" stroke-width="2" fill="none"/><path d="M-94 -36C-90 -92 -46 -118 0 -118C46 -118 90 -92 94 -36Q71 -50 47 -31Q24 -46 0 -31Q-24 -46 -47 -31Q-71 -50 -94 -36Z" fill="${c}"/><path d="M-47 -31C-46 -78 -24 -110 0 -118C24 -110 46 -78 47 -31Q24 -46 0 -31Q-24 -46 -47 -31Z" fill="#fff8ea"/><path d="M-94 -36C-90 -92 -46 -118 0 -118C-40 -106 -68 -80 -70 -43Q-83 -45 -94 -36Z" fill="${d}"/></svg><div>${figureSvg(av, 'cheer')}</div>`; };
 
 /** Halber Ring als gestreiftes, rundes Rohr. Vorn (links) dicker als hinten: das macht die Tiefe. */
 function ringHalf(front, rx, ry, D) {
@@ -64,32 +75,41 @@ function signBoards(text, unit, maxW, nh, D) {
   }) }));
 }
 
-export function playCutscene({ root, heroes, answerText, unit = '', exact, title, subtitle, sound, sky, altitude }) {
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, n = clamp(heroes.length, 1, 3), crew = heroes.slice(0, n), END = exact ? 8 : 6.5;
+export function playCutscene({ root, heroes, answerText, unit = '', exact, title, subtitle, sound, sky, altitude, kind = 'ring', rival = null, names = [] }) {
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, n = clamp(heroes.length, 1, 3), crew = heroes.slice(0, n);
+  if (calm || n > 1) rival = null;
+  if (!rival && (kind === 'ram' || kind === 'race')) kind = 'storm';
+  if (kind === 'ring' || kind === 'dive') rival = null;
+  // HIT: Flug durch den Ring. FALL: Der Verfolgte wird getroffen und steigt aus.
+  const HIT = { ring: 3.3, dive: 4.2, storm: 6, race: 5.4, ram: 6.6 }[kind], FALL = rival ? { ram: 3.95, storm: 3.7 }[kind] ?? Infinity : Infinity, EJECT = FALL + .62;
+  const END = HIT + (exact ? 4.7 : 3.2) + (FALL < 9 ? .3 : 0), all = rival ? [...crew, rival] : crew, cast = rival ? [rival, crew[0]] : crew, m = cast.length, Q = rival ? 1.65 : 1.3;
   const el = (cls, html = '', tag = 'div') => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
   const cb = el('', '', 'canvas'), cf = el('', '', 'canvas'), fleet = el('cs-fleet'), close = el('cs-close'), scrim = el('cs-scrim'), cap = el('cs-cap', '<h2></h2><p></p>'), bars = [el('cs-bar t'), el('cs-bar b')];
   cap.firstChild.textContent = title; cap.lastChild.textContent = subtitle;
-  const planes = crew.map(a => el('cs-plane', planeSvg(a))), shots = calm ? [] : crew.map(a => { const s = el('cs-shot'); s.append(el('', planeSvg(a))); return s; });
-  fleet.append(...planes); close.append(...shots); root.replaceChildren(cb, fleet, close, cf, scrim, cap, ...bars); root.hidden = false; root.style.opacity = calm ? 0 : 1;
-  const B = cb.getContext('2d'), F = cf.getContext('2d'), colors = crew.map(a => PLANES[a.color]);
-  const warm = glowDot('#ffc46a'), white = glowDot('#ffffff'), smoke = glowDot('#e8edff'), tint = colors.map(c => glowDot(c[0])), burst = sunburst(colors[0][0]), sprites = calm ? [] : getClouds();
+  const planes = all.map(a => el('cs-plane', planeSvg(a))), shots = calm ? [] : cast.map((a, i) => { const s = el('cs-shot'); s.append(el('', planeSvg(a))); if (rival && names[i]) { const b = el('cs-name', '', 'b'); b.textContent = names[i]; s.append(b); } return s; });
+  const chute = FALL < 9 ? el('cs-chute', chuteSvg(rival)) : null; if (chute) { chute.hidden = true; fleet.append(chute); }
+  fleet.prepend(...planes); close.append(...shots); root.replaceChildren(cb, fleet, close, cf, scrim, cap, ...bars); root.hidden = false; root.style.opacity = calm ? 0 : 1;
+  const B = cb.getContext('2d'), F = cf.getContext('2d'), colors = all.map(a => PLANES[a.color]), looks = cast.map(a => PLANES[a.color]);
+  const warm = glowDot('#ffc46a'), white = glowDot('#ffffff'), smoke = glowDot('#e8edff'), soot = glowDot('#241d38'), fire = glowDot('#ff7a2e'), tint = colors.map(c => glowDot(c[0])), burst = sunburst(colors[0][0]), sprites = calm ? [] : getClouds();
 
-  let W, H, D, P, hx, hy, rx, ry, rings, boards, heroY, heroS, capTop;
+  let boom, W, H, D, P, hx, hy, rx, ry, rings, boards, heroY, heroS, capTop;
   function fit() {
     W = innerWidth; H = innerHeight; D = Math.min(devicePixelRatio || 1, Math.sqrt(2.3e6 / (W * H)), 2);
     for (const c of [cb, cf]) { c.width = Math.round(W * D); c.height = Math.round(H * D); }
-    P = Math.min(W * .34, H * .56) * [1, .76, .62][n - 1]; ry = Math.min(H * .27, W * .24) * (calm ? .8 : 1); rx = ry * .36; hx = W * (calm ? .5 : .62); hy = H * (calm ? .5 : .57);
+    P = Math.min(W * .34, H * .56) * (rival ? .8 : [1, .76, .62][n - 1]); ry = Math.min(H * .27, W * .24) * (calm ? .8 : 1); rx = ry * .36; hx = W * (calm ? .5 : .62); hy = H * (calm ? .5 : .57);
     rings = [ringHalf(false, rx, ry, D), ringHalf(true, rx, ry, D)];
     boards = signBoards(answerText, unit, Math.min(hx - W * .07, W * .93 - hx) * 2 - H * .1, H * (unit ? .095 : .115), D);
     // Titel so groß wie möglich, höchstens zwei Zeilen und nie höher als ein Viertel des Bildes.
     const [h2, p] = cap.children; let s = Math.min(H * .11, W * .075) / .94;
     do { s *= .94; h2.style.fontSize = s + 'px'; p.style.fontSize = Math.max(H * .032, Math.min(s * .46, H * .046)) + 'px'; } while (s > H * .03 && (cap.offsetHeight > H * .27 || h2.offsetHeight > s * 2.4 || h2.scrollWidth > cap.clientWidth));
-    capTop = H * .89 - cap.offsetHeight; heroS = Math.min([1.3, 1.24, 1.3][n - 1], (capTop - H * .115) / (P * .68)); heroY = (H * .115 + capTop) / 2 + P * heroS * .015;
-    for (const p of planes) p.style.width = P * 1.3 + 'px'; // größer angelegt, damit das Heldenbild scharf bleibt
+    capTop = H * .89 - cap.offsetHeight; if (FALL < 9 && kind === 'ram') boom = boomStar('RUMMS!', H * .3, D);
+    heroS = Math.min(rival ? 1.62 : [1.3, 1.24, 1.3][n - 1], (capTop - H * .115) / (P * .68)); heroY = (H * .115 + capTop) / 2 + P * heroS * .015;
+    for (const p of planes) p.style.width = P * Q + 'px'; // größer angelegt, damit das Heldenbild scharf bleibt
     shots.forEach((e, i) => {
-      const pw = W / n, u = Math.min(H * .66 / 85, pw * (n > 1 ? .84 : .5) / 74), sl = n > 1 ? H * .09 : 0, x0 = i * pw, d = e.firstChild;
-      e.style.clipPath = n > 1 ? `polygon(${i ? x0 + sl : -9}px 0, ${i < n - 1 ? x0 + pw + sl - 5 : W + 9}px 0, ${i < n - 1 ? x0 + pw - sl - 5 : W + 9}px 100%, ${i ? x0 - sl : -9}px 100%)` : '';
-      e.style.background = n > 1 ? `linear-gradient(100deg, ${colors[i][1]}, ${colors[i][0]} 60%, ${colors[i][1]})` : '';
+      const pw = W / m, u = Math.min(H * .66 / 85, pw * (m > 1 ? .84 : .5) / 74), sl = m > 1 ? H * .09 : 0, x0 = i * pw, d = e.firstChild;
+      e.style.clipPath = m > 1 ? `polygon(${i ? x0 + sl : -9}px 0, ${i < m - 1 ? x0 + pw + sl - 5 : W + 9}px 0, ${i < m - 1 ? x0 + pw - sl - 5 : W + 9}px 100%, ${i ? x0 - sl : -9}px 100%)` : '';
+      e.style.background = m > 1 ? `linear-gradient(100deg, ${looks[i][1]}, ${looks[i][0]} 60%, ${looks[i][1]})` : '';
+      if (e.children[1]) Object.assign(e.children[1].style, { left: x0 + pw * .5 + 'px', bottom: H * .1 + 'px', fontSize: Math.min(H * .06, pw * .075) + 'px' });
       Object.assign(d.style, { width: 240 * u + 'px', left: x0 + pw * .5 - 122 * u + 'px', top: H * .55 - 47 * u + 'px', transformOrigin: `${122 * u}px ${50 * u}px` });
     });
   }
@@ -98,8 +118,28 @@ export function playCutscene({ root, heroes, answerText, unit = '', exact, title
   const LOOP = HIT + .2, LAND = exact ? HIT + 1.75 : HIT + 1.05;
   const slot = i => (n === 1 ? [0, 0] : n === 2 ? [[.3, -.42], [-.36, .4]][i] : [[.42, 0], [-.42, -.56], [-.42, .56]][i]); // Formation in Flugzeugbreiten
   const line = i => (n === 1 ? 0 : n === 2 ? [-.23, .23][i] : [0, -.3, .3][i]);
+  // [Zeit, x, y, Größe, Neigung] bis kurz vor dem Ring. Dahinter fliegen alle Fassungen gleich weiter.
+  const APPROACH = {
+    ring: [[1, .1, .7, 1.3, -10], [1.75, .2, .6, 1.12, -5], [2.45, .26, .55, 1, 2], [2.9, .33, .575, 1, 1]],
+    dive: [[1, .1, .5, 1.3, -10], [1.7, .27, .3, 1.05, -16], [2.15, .33, .27, 1, 12], [2.75, .38, .5, 1.1, 48], [3.15, .4, .74, 1.12, 18], [3.6, .44, .73, 1.06, -20]],
+    storm: [[1, .1, .7, 1.25, -10], [1.75, .22, .6, 1.08, -5], [2.35, .27, .7, 1, 10], [2.95, .22, .42, 1, -14], [3.55, .28, .66, 1, 12], [4.3, .25, .5, 1, -6], [5.2, .31, .59, 1, 3]],
+    race: [[1, 0, .74, 1.25, -8], [1.75, .28, .7, 1.05, -3], [2.3, .42, .71, 1, 1], [2.9, .32, .7, 1, -1], [3.45, .4, .71, 1, 1], [3.95, .24, .7, 1, -2], [4.5, .5, .62, 1.05, -5], [4.95, .5, .575, 1, 1]],
+    ram: [[1, -.4, .62, 1, 0], [2.1, -.3, .62, 1, 0], [2.9, .13, .6, 1, -3], [3.5, .08, .61, 1, -5], [FALL, 'touch', .575, 1.06, 2], [4.3, .37, .55, 1, -6], [4.9, .27, .57, 1, 1], [6, .32, .575, 1, 1]],
+  }[kind];
+  const CHASED = {
+    race: [[1, .16, .5, 1.25, -8], [1.75, .44, .42, 1.05, -3], [2.3, .34, .41, 1, 1], [2.9, .47, .42, 1, -1], [3.45, .36, .41, 1, 1], [3.95, .5, .42, 1, -1], [4.35, .44, .4, 1, 7], [4.8, .22, .33, 1, -20], [5.3, -.35, .2, 1, -28]],
+    storm: [[1, .3, .5, 1.25, -10], [1.75, .6, .42, 1.05, -4], [2.35, .66, .52, 1, 8], [2.95, .6, .34, 1, -10], [FALL, .64, .48, 1, 6]],
+    ram: [[1, .12, .68, 1.25, -10], [1.75, .52, .59, 1.06, -4], [2.4, .62, .56, 1, 2], [3.2, .58, .58, 1, -1], [FALL, .6, .565, 1, 1]],
+  }[kind];
+  function rivalPose(s) {
+    let [x, y, k, rot] = track(CHASED, s); const q = s - FALL;
+    if (q > 0) { const hard = kind === 'ram'; x += hard ? .17 * out(0, .9, q) - .12 * smooth(.8, 2, q) : -.1 * q; y += hard ? -.42 * q + .5 * q * q : .03 * q + .34 * q * q; rot += hard ? 640 * q : 34 * smooth(0, 1.2, q) + Math.sin(q * 26) * 7; k *= 1 - .12 * smooth(0, 1.5, q); }
+    else if (kind === 'race' && s > 4) rot += Math.sin(s * 24) * 9 * smooth(4, 4.4, s);
+    return [x * W, y * H + Math.sin(s * 3.4) * H * .006, k, rot + (q > 0 ? 0 : Math.sin(s * 2.6) * 1.4)];
+  }
   function pose(i, s) {
-    const wide = [[1, .1, .7, 1.3, -10], [1.75, .2, .6, 1.12, -5], [2.45, .26, .55, 1, 2], [2.9, .33, .575, 1, 1], [HIT, .62, .57, .97, 0], [HIT + .2, .73, .565, .97, -2]];
+    if (i >= n) return rivalPose(s);
+    const near = APPROACH.map(k => (k[1] === 'touch' ? [k[0], .6 - .9 * P / W, ...k.slice(2)] : k)), wide = [...near, [HIT, .62, .57, .97, 0], [HIT + .2, .73, .565, .97, -2]];
     let [x, y, k, rot] = track(exact ? wide : [...wide.slice(0, -1), [HIT + .3, .77, .54, 1, -9], [LAND, .5, heroY / H, heroS, -4], [END, .5, heroY / H, heroS * 1.04, 0]], s);
     x *= W; y *= H;
     if (exact && s > LOOP) { // Looping: Der Winkel läuft einmal herum, oben etwas weiter weg
@@ -111,10 +151,15 @@ export function playCutscene({ root, heroes, answerText, unit = '', exact, title
   }
 
   // ---------- Teilchen ----------
-  const trails = crew.map(() => []), bits = [], sparks = [], rand = (a, b) => a + Math.random() * (b - a), CONF = ['#ffd23f', '#ff6b35', '#46bdf5', '#37cf8e', '#ff7fb5', '#ffffff', ...colors.map(c => c[0])];
+  const trails = all.map(() => []), bits = [], sparks = [], rand = (a, b) => a + Math.random() * (b - a), CONF = ['#ffd23f', '#ff6b35', '#46bdf5', '#37cf8e', '#ff7fb5', '#ffffff', ...colors.map(c => c[0])];
   const confetti = (num, x, y, vx, vy, spread) => { for (let i = 0; i < num; i++) { const a = rand(0, TAU), v = rand(.15, 1) * spread; bits.push({ x: x + Math.cos(a) * v * .16, y: y + Math.sin(a) * v * .22, vx: vx + Math.cos(a) * v, vy: vy + Math.sin(a) * v, r: rand(0, 6), vr: rand(-9, 9), s: rand(.006, .013) * H, c: CONF[i % CONF.length], f: rand(5, 12) }); } };
   // Vordergrundwolken [Start, Oberkante, Breite, Tempo, Deckkraft]: Die erste verdeckt den Schnitt, die übrigen bleiben unter Flugzeug und Schild.
-  const flock = [[1.12, .02, 1.9, 2.9, 1], [1.41, .66, 1.1, 2.2, .8], [1.6, .72, 1.5, 3, .7], [1.98, .68, 1.2, 2.4, .8], [2.17, .74, 1.7, 3.2, .7], [2.36, .66, 1, 2.1, .8], [2.74, .72, 1.4, 2.8, .7], [2.93, .68, 1.1, 2.3, .8]];
+  const shapes = [[.66, 1.1, 2.2, .8], [.72, 1.5, 3, .7], [.68, 1.2, 2.4, .8], [.74, 1.7, 3.2, .7]], flock = [[1.12, .02, 1.9, 2.9, 1]];
+  for (let t = 1.41, i = 0; t < HIT - .3; t += [.19, .38, .19, .2][i++ % 4]) flock.push([t, ...shapes[i % 4]]);
+  const rain = kind === 'storm' && !calm ? Array.from({ length: 90 }, () => [Math.random() * 1.3, Math.random(), rand(.05, .13), rand(.8, 1.3)]) : [];
+  // Blitze [Zeit, x, Ziel]: Der letzte trifft den Verfolgten, falls einer da ist.
+  const bolts = kind === 'storm' ? [[2.2, .8, .9], [2.95, .42, .9], [3.7, .64, rival ? .44 : .9]].map(([t, x, y]) => ({ t, y, pts: Array.from({ length: 13 }, (_, i) => x + (i && i < 12 ? rand(-.035, .035) : 0) + (1 - i / 12) * .05) })) : [];
+  const cues = [...bolts.map(b => [b.t, () => sound?.thunder()]), ...(kind === 'race' ? [[3.95, () => sound?.boost()]] : []), ...(kind === 'ram' ? [[3.5, () => sound?.boost()], [FALL, () => sound?.crash()]] : []), ...(FALL < 9 ? [[EJECT, () => sound?.pop()]] : [])];
   const gusts = Array.from({ length: 34 }, () => ({ x: Math.random() * 1.4, y: Math.random(), l: rand(.12, .5), v: rand(2, 5), a: rand(.15, .5) }));
 
   const put = (g, img, x, y, w, h = w, a = 1) => { if (a <= .004) return; g.globalAlpha = Math.min(1, a); g.drawImage(img, x - w / 2, y - h / 2, w, h); };
@@ -129,9 +174,10 @@ export function playCutscene({ root, heroes, answerText, unit = '', exact, title
   let start = 0, last = 0, s = 0, raf = 0, hit = false, party = false, done = false, resolve;
   const finished = new Promise(r => (resolve = r));
   function draw(r, dt) {
-    if (r > HIT - .08 && r < HIT + .5) dt *= .3; // Zeitlupe im Moment des Treffers
+    if ((s > HIT - .08 && s < HIT + .09) || (s > FALL - .03 && s < FALL + .1)) dt *= .3; // Zeitlupe im Moment des Treffers
     s += dt;
-    const hitAge = s - HIT, shake = (smooth(1.3, 1.7, s) * (1 - smooth(HIT, HIT + .4, s)) * .0035 + (hitAge > 0 ? .016 * Math.exp(-hitAge * 5) : 0)) * H, whip = 1 - out(1.02, 1.62, s);
+    while (cues.length && s >= cues[0][0]) cues.shift()[1]();
+    const hitAge = s - HIT, hurt = s - FALL, shake = ((hurt > 0 ? .024 * Math.exp(-hurt * 4) : 0) + smooth(1.3, 1.7, s) * (1 - smooth(HIT, HIT + .4, s)) * .0035 + (hitAge > 0 ? .016 * Math.exp(-hitAge * 5) : 0)) * H, whip = 1 - out(1.02, 1.62, s);
     const zoom = 1 + .05 * smooth(-.1, .06, hitAge) * (1 - smooth(.15, .7, hitAge)), camX = (Math.sin(s * 41) + Math.sin(s * 67) * .6) * shake + whip * W * 1.15, camY = Math.cos(s * 37) * shake;
     const cx = hx * (1 - zoom) + camX, cy = hy * (1 - zoom) + camY, flat = () => F.setTransform(D, 0, 0, D, 0, 0), world = g => g.setTransform(D * zoom, 0, 0, D * zoom, D * cx, D * cy);
     B.setTransform(1, 0, 0, 1, 0, 0); F.setTransform(1, 0, 0, 1, 0, 0); B.clearRect(0, 0, cb.width, cb.height); F.clearRect(0, 0, cf.width, cf.height); world(B);
@@ -141,9 +187,9 @@ export function playCutscene({ root, heroes, answerText, unit = '', exact, title
     const cu = s < 1.5; close.style.display = cu ? '' : 'none'; fleet.style.visibility = s > 1 ? '' : 'hidden'; flat();
     if (cu) {
       const go = smooth(.98, 1.3, s); close.style.transform = `translateX(${-go * 125}%) skewX(${go * 14}deg)`;
-      shots.forEach((e, i) => { const q = out(.04 + i * .1, .42 + i * .1, s); e.style.transform = n > 1 ? `translateY(${(1 - q) * (i % 2 ? 100 : -100)}%)` : `translateX(${(1 - q) * -70}%)`; e.classList.toggle('focus', s > .5); e.firstChild.style.transform = `translate(${Math.sin(s * 31 + i) * H * .002}px,${Math.sin(s * 9 + i) * H * .006}px) scale(${1 + s * .09 + .05 * back(.48, .7, s)}) rotate(${-3 + s * 2}deg)`; });
+      shots.forEach((e, i) => { const q = out(.04 + i * .1, .42 + i * .1, s); e.style.transform = m > 1 ? `translateY(${(1 - q) * (i % 2 ? 100 : -100)}%)` : `translateX(${(1 - q) * -70}%)`; e.classList.toggle('focus', s > .5); e.firstChild.style.transform = `translate(${Math.sin(s * 31 + i) * H * .002}px,${Math.sin(s * 9 + i) * H * .006}px) scale(${1 + s * .09 + .05 * back(.48, .7, s)}) rotate(${-3 + s * 2}deg)`; });
       F.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < n; i++) { const g = smooth(.62, .72, s) * (1 - smooth(.72, .95, s)), x = W / n * (i + .5) + H * (n > 1 ? .055 : .085), y = H * .585; put(F, white, x, y, H * .3 * g, H * .012, g); put(F, white, x, y, H * .012, H * .22 * g, g); put(F, white, x, y, H * .07 * g, undefined, g); } // Funkeln im Auge
+      for (let i = 0; i < m; i++) { const g = smooth(.62, .72, s) * (1 - smooth(.72, .95, s)), x = W / m * (i + .5) + H * (m > 1 ? .055 : .085), y = H * .585; put(F, white, x, y, H * .3 * g, H * .012, g); put(F, white, x, y, H * .012, H * .22 * g, g); put(F, white, x, y, H * .07 * g, undefined, g); } // Funkeln im Auge
       F.globalCompositeOperation = 'source-over';
     }
     const rush = cu ? .8 + 2 * smooth(.95, 1.15, s) * (1 - smooth(1.25, 1.5, s)) : .5 * (1 - smooth(HIT, HIT + .4, s)); // Fahrtwind und Reißschwenk
@@ -154,34 +200,70 @@ export function playCutscene({ root, heroes, answerText, unit = '', exact, title
     if (s < 1) return;
     world(F);
 
+    // Gewitter: dunkler Himmel, Blitze, Regen
+    const gloom = kind === 'storm' ? smooth(1.2, 1.8, s) * (1 - smooth(4.3, 5, s)) : 0;
+    if (gloom) {
+      B.setTransform(D, 0, 0, D, 0, 0); B.globalAlpha = .74 * gloom; B.fillStyle = '#0a0f2c'; B.fillRect(0, 0, W, H); B.globalAlpha = 1; world(B);
+      for (const b of bolts) {
+        const q = s - b.t; if (q < 0 || q > .5) continue;
+        const f = q < .07 ? 1 : q < .12 ? .35 : Math.exp(-(q - .12) * 9); B.lineJoin = 'round';
+        put(B, white, b.pts[12] * W, b.y * H, H * 1.1, undefined, f * .5); put(B, white, b.pts[0] * W, 0, W * 1.3, H, f * .4);
+        for (const [c, lw, al] of [['#8fb4ff', .022, .35], ['#dfe9ff', .009, .8], ['#ffffff', .004, 1]]) { B.globalAlpha = f * al; B.strokeStyle = c; B.lineWidth = H * lw; B.beginPath(); b.pts.forEach((x, i) => B.lineTo(x * W, i / 12 * b.y * H)); B.stroke(); B.beginPath(); B.moveTo(b.pts[5] * W, 5 / 12 * b.y * H); B.lineTo((b.pts[5] + .05) * W, 7 / 12 * b.y * H); B.lineTo((b.pts[5] + .06) * W, 9 / 12 * b.y * H); B.stroke(); }
+        B.globalAlpha = 1;
+      }
+      flat(); F.strokeStyle = '#cfdcff'; F.lineWidth = H * .0022; F.globalAlpha = .4 * gloom; F.beginPath();
+      for (const p of rain) { p[1] += dt * 2.6 * p[3]; p[0] -= dt * 1.1 * p[3]; if (p[1] > 1) { p[1] = -.1; p[0] = Math.random() * 1.4; } F.moveTo(p[0] * W, p[1] * H); F.lineTo((p[0] + p[2] * .42) * W, (p[1] - p[2]) * H); }
+      F.stroke(); F.globalAlpha = 1; world(F);
+    }
+
     // Strahlenkranz im Heldenbild
     const glory = smooth(LAND - .5, LAND + .2, s);
     if (glory) { B.globalCompositeOperation = 'lighter'; B.save(); B.translate(W / 2, heroY); B.rotate(s * .16); put(B, burst, 0, 0, H * 2.1, undefined, glory * .85); B.restore(); put(B, warm, W / 2, heroY, H * 1.15, H * .95, glory * .28); B.globalCompositeOperation = 'source-over'; }
 
     // Kondensstreifen: Jeder Punkt bleibt in der Luft stehen, die Kamera fliegt weiter. So folgt das Band der echten Bahn.
     const air = lerp(lerp(.62, .1, smooth(HIT, HIT + .3, s)), exact ? .2 : .42, smooth(LAND - .5, LAND + .4, s)), life = exact && s > HIT ? 2 : 1.15, fat = exact && s > HIT ? 1.5 : 1;
-    crew.forEach((_, i) => {
-      const [x, y, k, rot] = pose(i, s), T = trails[i], a = rot * Math.PI / 180, w = P * k;
-      planes[i].style.transform = `translate(${x - P * .65}px,${y - P * .40625}px) rotate(${rot}deg) scale(${k / 1.3})`;
+    all.forEach((_, i) => {
+      const [x, y, k, rot] = pose(i, s), hot = i >= n && hurt > 0, roll = kind === 'dive' ? Math.cos(TAU * smooth(1.95 + i * .08, 2.75 + i * .08, s)) : 1, T = trails[i], a = rot * Math.PI / 180, w = P * k;
+      planes[i].style.transform = `translate(${x - P * Q / 2}px,${y - P * Q * .3125}px) rotate(${rot}deg) scale(${k / Q},${k / Q * (Math.abs(roll) < .08 ? .08 : roll)})`;
+      if (i >= n) { planes[i].style.visibility = y > H * 1.4 || x < -W * .3 ? 'hidden' : ''; planes[i].style.filter = hot ? `brightness(${kind === 'storm' ? .32 : .62})` : ''; }
       for (const p of T) { p.x -= air * W * dt; p.t += dt; }
       while (T.length && T[0].t > life) T.shift();
       const px = x + (-Math.cos(a) * .44 - Math.sin(a) * .06) * w, py = y + (-Math.sin(a) * .44 + Math.cos(a) * .06) * w, l = T.at(-1);
       // Gleiche Abstände statt gleicher Zeit: sonst klumpt der Rauch, wo das Flugzeug langsam ist.
       const gap = P * .018, far = l ? Math.hypot(px - l.x, py - l.y) : gap, m = Math.min(60, Math.floor(far / gap));
-      for (let j = 1; j <= m; j++) T.push(l ? { x: lerp(l.x, px, j * gap / far), y: lerp(l.y, py, j * gap / far), t: l.t * (1 - j / m), w } : { x: px, y: py, t: 0, w });
-      for (const p of T) { const q = p.t / life; put(B, smoke, p.x, p.y - q * H * .004, p.w * (.07 + q * .17) * fat, undefined, (1 - q) * .28); }
-      for (const p of T) { const q = p.t / life; put(B, tint[i], p.x, p.y, p.w * (.055 + q * .07) * fat, undefined, (1 - q) ** 1.4 * .42); }
+      for (let j = 1; j <= m; j++) T.push(l ? { x: lerp(l.x, px, j * gap / far), y: lerp(l.y, py, j * gap / far), t: l.t * (1 - j / m), w, hot } : { x: px, y: py, t: 0, w, hot });
+      for (const p of T) { const q = p.t / life; put(B, p.hot ? soot : smoke, p.x, p.y - q * H * (p.hot ? .05 : .004), p.w * (.07 + q * (p.hot ? .3 : .17)) * fat, undefined, (1 - q) * (p.hot ? .75 : .28)); }
+      for (const p of T) { const q = p.t / life; p.hot ? q < .35 && put(B, fire, p.x, p.y, p.w * .16 * (1 - q), undefined, (.35 - q) * 2) : put(B, tint[i], p.x, p.y, p.w * (.055 + q * .07) * fat, undefined, (1 - q) ** 1.4 * .42); }
+      // Nachbrenner
+      const jet = i ? 0 : kind === 'race' ? smooth(3.9, 4.05, s) * (1 - smooth(5.1, 5.5, s)) : kind === 'ram' ? smooth(3.45, 3.6, s) * (1 - smooth(4, 4.3, s)) : 0;
+      if (jet) { B.globalCompositeOperation = 'lighter'; for (let j = 0; j < 9; j++) { const z = j / 8, f = w * (.02 + z * .5) * (.8 + .4 * Math.random()); put(B, j < 3 ? white : j < 6 ? warm : fire, px - Math.cos(a) * f, py - Math.sin(a) * f, w * (.2 - z * .1), undefined, jet * (1 - z * .75)); } B.globalCompositeOperation = 'source-over'; }
     });
 
     // Ring: kommt aus der Ferne, bleibt lesbar stehen, zieht nach dem Durchflug an der Kamera vorbei
-    const come = out(1.15, 1.95, s), leave = clamp((s - HIT - .28) / .75) ** 2, k = lerp(.16, 1, come) * (1 + .03 * smooth(1.95, HIT, s)) * (1 + leave * .5), qx = lerp(W * .93, hx, come) - leave * W * 1.45, qy = lerp(H * .42, hy, come);
-    if (leave < 1) {
+    const RC = HIT - ({ storm: 1.65, ram: 1.7 }[kind] ?? 2.15), late = kind !== 'ring', come = out(RC, RC + .8, s), leave = clamp((s - HIT - .28) / .75) ** 2, k = lerp(.16, 1, come) * (1 + .03 * smooth(1.95, HIT, s)) * (1 + leave * .5), qx = lerp(W * (late ? 1.3 : .93), hx, come) - leave * W * 1.45, qy = lerp(H * .42, hy, come);
+    if (leave < 1 && s > RC) {
       drawRing(B, 0, qx, qy, k, s); drawRing(F, 1, qx, qy, k, s);
       // Das Schild hängt am Ring, rutscht aber nie unter den oberen Balken.
-      const b = boards[Math.floor(s * 5) % 2], half = (b.h / 2 - b.m) * k; put(F, b.c, qx, Math.max(qy - ry * k - half, H * .115 + half), b.w * k, b.h * k, smooth(1.15, 1.4, s));
+      const b = boards[Math.floor(s * 5) % 2], half = (b.h / 2 - b.m) * k; put(F, b.c, qx, Math.max(qy - ry * k - half, H * .115 + half), b.w * k, b.h * k, smooth(RC, RC + .25, s));
     }
     flat(); flock.forEach(([t, y, bw, v, a], i) => { const q = (s - t) * v, w = W * bw; if (q > 0 && q < 1 + bw) put(F, sprites[i % 3], W * (1 - q) + w / 2, H * y + w * .24, w, w * .48, a * .92 * (1 - smooth(HIT, HIT + .35, s))); });
     world(F);
+
+    // Zusammenstoß und Ausstieg am Fallschirm
+    if (hurt > 0 && hurt < 1.2) {
+      const [ex, ey] = track(CHASED, FALL), bx = ex * W - (kind === 'ram' ? P * .45 : 0), by = ey * H, f = Math.exp(-hurt * 7);
+      F.globalCompositeOperation = 'lighter'; put(F, fire, bx, by, H * (.5 + hurt), undefined, f * .9); put(F, white, bx, by, H * .5, undefined, f * f); F.globalCompositeOperation = 'source-over';
+      for (let i = 0; i < 9; i++) { const a = i / 9 * TAU + .4, d = out(0, 1.1, hurt) * H * (.12 + (i % 3) * .06), q = hurt / 1.1; if (q < 1) put(F, i % 2 ? smoke : soot, bx + Math.cos(a) * d - hurt * W * .2, by + Math.sin(a) * d * .8, H * (.1 + q * .16), undefined, (1 - q) * .55); }
+      if (boom && hurt < .95) { const z = Math.max(0, back(0, .22, hurt)) * (1 + hurt * .12); put(F, boom, bx + P * .1, by - H * .2, boom.width / D * z, boom.height / D * z, 1 - smooth(.7, .95, hurt)); }
+    }
+    if (chute) {
+      const q = s - EJECT, on = q > 0 && s < HIT + 1; chute.hidden = !on;
+      if (on) {
+        const [sx, sy] = rivalPose(EJECT), h = H * .4, open = back(.18, .5, q), x = lerp(sx, W * .13, smooth(.1, 1.5, q)) - W * .5 * smooth(HIT - EJECT - .1, HIT - EJECT + .7, q), y = lerp(sy, H * .27, out(0, .5, q)) + H * .035 * q;
+        chute.style.transform = `translate(${x}px,${y}px) rotate(${Math.sin(q * 2.6) * 9}deg) scale(${lerp(.55, 1, out(0, .5, q))})`; chute.style.setProperty('--h', h + 'px'); chute.firstChild.style.transform = `scale(${Math.max(.05, open)})`;
+        planes[n].classList.add('empty');
+      }
+    }
 
     // Treffer: Lichtblitz, Druckwellen, Funken, Konfetti
     if (s >= HIT && !hit) {
@@ -211,7 +293,7 @@ export function playCutscene({ root, heroes, answerText, unit = '', exact, title
     B.globalCompositeOperation = 'lighter'; put(B, warm, hx, hy, H * 1.1, H * .9, .35); B.globalCompositeOperation = 'source-over';
     drawRing(B, 0, hx, hy, 1, 0); drawRing(F, 1, hx, hy, 1, 0);
     const b = boards[0]; put(F, b.c, hx, H * .115 + b.h / 2 - b.m, b.w, b.h);
-    planes.forEach((p, i) => (p.style.transform = `translate(${hx + line(i) * W - P * .65}px,${hy - P * .40625}px) scale(${1 / 1.3})`));
+    planes.forEach((p, i) => (p.style.transform = `translate(${hx + line(i) * W - P * Q / 2}px,${hy - P * Q * .3125}px) scale(${1 / Q})`));
     scrim.style.opacity = cap.style.opacity = 1;
   }
   function frame(t) {

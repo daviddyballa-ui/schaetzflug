@@ -14,6 +14,18 @@ export function diffText(r, q) {
   if (q.year) return `${d} ${d === '1' ? 'Jahr' : 'Jahre'} zu ${r.diff > 0 ? 'spät' : 'früh'}`;
   return `${d} zu ${r.diff > 0 ? 'hoch' : 'niedrig'}`;
 }
+/** Drehplan der Siegerehrung in Sekunden. Auch die Handys brauchen ihn: Sie verraten den eigenen Platz erst nach dem Film. */
+export function finaleTimes(places) {
+  const runners = places.filter(p => p > 1).length, first = 2.5, acts = Array.from({ length: runners }, (_, i) => ({ t: first + i * 2.7, d: 2.7 })), dark = first + runners * 2.7, boom = dark + 2.6;
+  return { acts, dark, boom, end: boom + 6.2 };
+}
+/** Endstand mit Plätzen, dazu die Leute, die im Film und auf dem Treppchen stehen. */
+export function standings(players) {
+  const ps = players.toSorted((a, b) => b.score - a.score), best = ps[0]?.score || 0;
+  ps.forEach((p, i) => (p.place = i && p.score === ps[i - 1].score ? ps[i - 1].place : i + 1));
+  const champs = best ? ps.filter(p => p.place === 1) : [], top = champs.length > 3 ? champs.slice(0, 5) : best ? ps.slice(0, 3).filter(p => p.score) : [];
+  return { ps, best, champs, top };
+}
 /**
  * Verbindung zum Spiel. Jede Nachricht ist ein Aufruf der Datenbank-Funktion, Änderungen kommen über Realtime.
  * Fällt Realtime aus, fragt der Client selbst nach. So übersteht das Spiel gesperrte Handys und Funklöcher.

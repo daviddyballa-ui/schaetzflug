@@ -327,9 +327,47 @@ export const sound = {
     noise(fxBus, t + 1.03, 1.8, 0.18, { a: 0.003, hp: 5000 });
     for (let i = 0; i < 12; i++) bell(fxBus, t + 1.1 + i * 0.09, 77 + [0, 4, 7, 12, 16, 19][(i * 5) % 6], 0.6, 0.07);
   }),
+  boost: fx(t => {
+    noise(fxBus, t, 1.5, 0.5, { a: 0.12, bp: [300, 2400], q: 0.7 });
+    tone(fxBus, t, 70, 1.2, 0.4, 'sawtooth', { a: 0.05, to: 210, glide: 0.5, lp: [500, 1600] });
+  }),
+  crash: fx(t => {
+    duckMusic(t, 1.6, 0.3);
+    kick(fxBus, t, 0.9); tone(fxBus, t, 95, 0.7, 0.6, 'square', { a: 0.002, to: 32, lp: [900, 160] });
+    noise(fxBus, t, 0.9, 0.8, { a: 0.002, lp: [5200, 240] });
+    [0, 0.07, 0.16, 0.27].forEach((d, i) => bell(fxBus, t + d, 58 + i * 5, 0.5, 0.2)); // Blech scheppert
+    tone(fxBus, t + 0.25, 1250, 1.9, 0.16, 'sine', { a: 0.1, to: 260 }); // Pfeifen beim Absturz
+  }),
+  thunder: fx(t => {
+    noise(fxBus, t, 0.22, 0.7, { a: 0.001, hp: [1800, 700] });
+    noise(fxBus, t + 0.04, 1.9, 0.85, { a: 0.02, lp: [900, 70] });
+    [0.3, 0.62].forEach(d => noise(fxBus, t + d, 0.9, 0.4, { a: 0.08, lp: [320, 60] }));
+  }),
+  pop: fx(t => { // Schirm geht auf
+    tone(fxBus, t, 220, 0.12, 0.5, 'sine', { to: 640 });
+    noise(fxBus, t + 0.12, 0.35, 0.4, { a: 0.01, bp: [700, 260] });
+  }),
   climb: fx(t => {
     engine(t, 1.5, [95, 110, 135, 165, 190], [0, 0.8, 1, 0.6, 0], [-0.3, 0.3], 0.18);
     [60, 62, 65, 67, 69, 72, 74, 77].forEach((m, i) => vibes(fxBus, t + 0.1 + i * 0.12, m, 0.05, 0.13));
+  }),
+  /** Auftakt der Siegerehrung: Pauken und Bläser, die sich aufbauen. */
+  overture: fx(t => {
+    duckMusic(t, 3, 0.1);
+    [[0, 41], [0.55, 41], [1.1, 46], [1.5, 48]].forEach(([d, m], i) => { kick(fxBus, t + d, 0.9); tone(fxBus, t + d, hz(m), 0.9, 0.5, 'triangle', { lp: 300 }); [12, 19, 24, ...(i > 1 ? [28, 31] : [])].forEach(k => brass(fxBus, t + d, m + k, i > 2 ? 1.1 : 0.32, 0.09)); });
+    noise(fxBus, t + 1.5, 1.6, 0.16, { a: 0.003, hp: 4500 });
+  }),
+  /** Kurzer Tusch für Platz 3 und 2. */
+  medal: fx((t, place) => {
+    const k = place === 2 ? 2 : 0;
+    [[0, 65], [0.12, 65], [0.24, 69], [0.42, 72]].forEach(([d, m], i) => [0, -5, -8].forEach(h => brass(fxBus, t + d, m + k + h, i > 2 ? 0.8 : 0.1, 0.12)));
+    kick(fxBus, t + 0.42, 0.7); noise(fxBus, t + 0.42, 1.2, 0.14, { a: 0.003, hp: 5000 });
+    for (let i = 0; i < 5; i++) bell(fxBus, t + 0.5 + i * 0.07, 77 + k + [0, 4, 7, 12, 16][i], 0.7, 0.09);
+  }),
+  rocket: fx(t => tone(fxBus, t, 500, 0.65, 0.07, 'sine', { a: 0.05, to: 1900 })),
+  burst: fx(t => {
+    tone(fxBus, t, 110, 0.35, 0.4, 'sine', { a: 0.002, to: 40 }); noise(fxBus, t, 0.5, 0.3, { a: 0.002, lp: [3800, 300] });
+    for (let i = 0; i < 7; i++) noise(fxBus, t + 0.25 + Math.random() * 0.6, 0.03, 0.12, { a: 0.001, hp: 5000 });
   }),
   finale: fx(t => {
     const b = 0.42; // Schlaglänge; F - Bb - C - F

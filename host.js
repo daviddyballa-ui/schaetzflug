@@ -1,10 +1,11 @@
-import { $, $$, esc, num, withUnit, diffText, connect, store, reduced, uuid } from './common.js';
+import { $, $$, esc, num, withUnit, diffText, connect, store, reduced, uuid, standings } from './common.js';
 import { headSvg, planeSvg, figureSvg, PLANES } from './art.js';
 import { createSky } from './sky.js';
 import { qrSvg } from './vendor.js';
 import { BASE } from './config.js';
 import { sound } from './sound.js';
 import { playCutscene } from './cine.js';
+import { playFinale } from './finale.js';
 
 const scene = $('#scene'), cine = $('#cine'), sky = createSky($('#sky'));
 let S = null, shown = '', cats = [], cleanup = [], own = store.get('own', []), roomKey = store.get('host');
@@ -151,13 +152,11 @@ const screens = {
     };
     step2(); every(step2, 16);
   },
-  final(s) {
-    const ps = s.players.toSorted((a, b) => b.score - a.score), best = ps[0]?.score || 0, fresh = s.sinceMs < 3000 && !reduced;
-    ps.forEach((p, i) => (p.place = i && p.score === ps[i - 1].score ? ps[i - 1].place : i + 1));
-    const champs = best ? ps.filter(p => p.place === 1) : [], top = champs.length > 3 ? champs.slice(0, 5) : best ? ps.slice(0, 3).filter(p => p.score) : [], many = ps.length > 10;
+  async final(s) {
+    const { ps, best, champs, top } = standings(s.players), fresh = s.sinceMs < 3000 && !reduced, many = ps.length > 10;
     const title = !best ? 'Heute hebt niemand ab' : champs.length > 3 ? `${champs.length} Leute gewinnen` : `${list(champs.map(p => esc(p.name)))} ${champs.length > 1 ? 'gewinnen' : 'gewinnt'}!`;
-    // Aufgestellt wird wie im Sport: Zweiter, Erster, Dritter. Gezeigt wird vom dritten Platz aufwärts.
-    const beat = top.length > 3 ? 600 : 1300, order = [3, 1, 0, 2, 4].map(i => top[i]).filter(Boolean), at = p => (top.length - 1 - top.indexOf(p)) * beat + 500, done = (top.length - 1) * beat + 900;
+    // Aufgestellt wird wie im Sport: Zweiter, Erster, Dritter.
+    const order = [3, 1, 0, 2, 4].map(i => top[i]).filter(Boolean);
     scene.innerHTML = `<div class="podium ${many ? 'many' : ''}"><section class="champ"><h2>${title}</h2><div class="steps">${order.map(p => `<div class="step p${p.place}"><div class="stand">${figureSvg(p.av, p.place === 1 ? 'cheer' : '')}</div><div class="block"><b>${p.place}</b><span>${esc(p.name)}</span><em class="num">${num(p.score)} m</em></div></div>`).join('')}</div></section>
       <section class="pass rank"><h3>Rangliste</h3><ol>${ps.map(p => `<li><span class="num">${p.place}</span>${many ? '' : headSvg(p.av)}<span class="nm">${esc(p.name)}</span><b class="num">${num(p.score)} m</b></li>`).join('')}</ol><button class="go" data-main>Noch ein Flug</button></section></div>`;
     $('[data-main]').onclick = next;
@@ -170,18 +169,20 @@ const screens = {
     fit(); document.fonts.ready.then(() => ol.isConnected && fit());
     if (!best) return sound.nobody();
     if (!fresh) return sound.music('lobby');
-    sound.music(null); sound.drumroll(done - 300);
+    // Erst der Film, dann stehen alle auf dem Treppchen.
+    sound.music(null); busy = true; scene.style.visibility = 'hidden';
+    const show = playFinale({ root: cine, top: top.map(p => ({ av: p.av, name: p.name, place: p.place, points: num(p.score) })), everyone: s.players.map(p => p.av), title: champs.length > 3 ? `${champs.length} Leute gewinnen!` : `${list(champs.map(p => p.name.replace(/ /g, '\u00a0')))} ${champs.length > 1 ? 'gewinnen' : 'gewinnt'}!`, sound, sky });
+    skipCine = cine.onclick = show.skip;
+    cleanup.push(() => { show.skip(); scene.style.visibility = ''; });
+    const early = await show.finished;
+    if (!champ.isConnected) return; // inzwischen ging es weiter
+    skipCine = cine.onclick = null; scene.style.visibility = ''; busy = false;
+    if (stale) return rebuild();
+    if (early) sound.finale();
     const hide = (el, delay, from) => el.animate([{ opacity: 0, ...from }, { opacity: 1, transform: 'none' }], { duration: 550, delay, easing: 'cubic-bezier(.2,1.3,.4,1)', fill: 'backwards' });
-    $$('.step').forEach((e, i) => {
-      const t = at(order[i]);
-      e.animate([{ transform: 'translateY(110%)' }, { transform: 'none' }], { duration: 600, delay: t - 300, easing: EASE, fill: 'backwards' });
-      hide($('.stand', e), t + 150, { transform: 'translateY(-60%)' }); hide($('.block span', e), t + 350, {}); hide($('.block em', e), t + 350, {});
-      later(() => sound.join(), t + 150);
-    });
-    hide($('.champ h2'), done, { transform: 'scale(.6)' }); hide($('.rank'), done + 900, { transform: 'translateX(20%)' });
-    later(() => { sound.finale(); confetti(document.body, 3, .3, .3); }, done);
-    later(() => confetti(document.body, 2, .55, .25), done + 1100);
-    later(() => sound.music('lobby'), done + 5000);
+    $$('.step').forEach((e, i) => { const t = (top.length - 1 - top.indexOf(order[i])) * 170; e.animate([{ transform: 'translateY(110%)' }, { transform: 'none' }], { duration: 600, delay: t, easing: EASE, fill: 'backwards' }); hide($('.stand', e), t + 380, { transform: 'translateY(-60%)' }); });
+    hide(h2, 500, { transform: 'scale(.6)' }); hide($('.rank'), 800, { transform: 'translateX(20%)' });
+    confetti(document.body, 3, .3, .3); later(() => confetti(document.body, 2, .55, .25), 1200); later(() => sound.music('lobby'), early ? 5000 : 1800);
   },
 };
 
@@ -330,7 +331,8 @@ async function showReveal(s) {
   await sleep(1200); showBeam(true); sound.reveal();
   await sleep(700); showPoints(); fit();
   await sleep(2300);
-  await cutscene(win.map(r => ({ ...r, p: byId.get(r.id) })), q);
+  const second = lanes.find(r => r.rank === 2);
+  await cutscene(win.map(r => ({ ...r, p: byId.get(r.id) })), q, second && byId.get(second.id));
   if (!btn.isConnected) return; // inzwischen ging es weiter
   busy = false;
   stale ? rebuild() : finish();
@@ -338,13 +340,21 @@ async function showReveal(s) {
 
 // ---------- Cutscene: wer am nächsten dran war, fliegt durch den Ring mit der Zahl ----------
 function list(names) { return names.length < 2 ? names[0] : names.slice(0, -1).join(', ') + ' und ' + names.at(-1); }
-async function cutscene(win, q) {
+// Jede Runde eine andere Szene. Der Startpunkt hängt an der PIN, damit nicht jedes Spiel gleich beginnt.
+let lastKind = '';
+function sceneKind(duel) {
+  const pool = duel ? ['ram', 'storm', 'race', 'dive', 'ram', 'ring'] : ['storm', 'dive', 'ring'];
+  let i = (+S.pin + S.round) % pool.length; if (pool[i] === lastKind) i = (i + 1) % pool.length;
+  return (lastKind = pool[i]);
+}
+async function cutscene(win, q, second) {
   const exact = win[0].tier === 'exakt', spot = win.every(w => !w.diff), many = win.length > 1;
   const names = win.length > 3 ? `${win.length} Leute` : list(win.map(w => w.p.name.replace(/ /g, '\u00a0')));
-  const same = win.every(w => w.guess === win[0].guess);
+  const same = win.every(w => w.guess === win[0].guess), rival = many ? null : second, kind = sceneKind(!!rival);
   scene.style.visibility = 'hidden';
   const show = playCutscene({
-    root: cine, heroes: win.slice(0, 3).map(w => w.p.av), answerText: num(q.a, q.year), unit: q.u || '', exact, sound, sky,
+    root: cine, heroes: win.slice(0, 3).map(w => w.p.av), kind, rival: rival?.av, names: rival ? [rival.name, win[0].p.name] : [],
+    answerText: num(q.a, q.year), unit: q.u || '', exact, sound, sky,
     title: exact ? `${names} ${many ? 'treffen' : 'trifft'} ${spot ? '' : 'fast '}genau!` : `${names} ${many ? 'sind' : 'ist'} am nächsten dran`,
     subtitle: spot ? `${withUnit(q.a, q)} ist auf den Punkt richtig` : same ? `Tipp ${num(win[0].guess, q.year)}, das ist ${diffText(win[0], q)}` : `Nur ${num(Math.abs(win[0].diff), q.year)} daneben`,
     altitude: .12 + .88 * (S.round / S.rounds),
