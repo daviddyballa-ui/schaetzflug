@@ -8,7 +8,7 @@ import { playCutscene } from './cine.js';
 import { playFinale } from './finale.js';
 
 const scene = $('#scene'), cine = $('#cine'), sky = createSky($('#sky'));
-let S = null, shown = '', cats = [], cleanup = [], own = store.get('own', []), roomKey = store.get('host');
+let S = null, shown = '', opening = false, cats = [], cleanup = [], own = store.get('own', []), roomKey = store.get('host');
 const sleep = ms => new Promise(r => later(r, ms));
 const later = (f, ms) => { const t = setTimeout(f, ms); cleanup.push(() => clearTimeout(t)); return t; };
 const every = (f, ms) => { const t = setInterval(f, ms); cleanup.push(() => clearInterval(t)); };
@@ -20,7 +20,7 @@ const net = connect({
   onStatus(ok) { $('#net').hidden = ok; $('#net').textContent = 'Verbindung weg. Ich versuche es weiter.'; },
   onMessage(m) {
     if (m.t === 'gone') { roomKey = null; store.set('host', null); create(); }
-    if (m.t === 'created') { roomKey = { pin: m.pin, token: m.token }; store.set('host', roomKey); cats = m.categories; }
+    if (m.t === 'created') { opening = false; roomKey = { pin: m.pin, token: m.token }; store.set('host', roomKey); cats = m.categories; }
     if (m.t === 'error' && m.text) { $('#net').textContent = m.text; $('#net').hidden = false; }
     if (m.t === 'state') update(m);
   },
@@ -37,6 +37,11 @@ sound.onchange = () => { $('#mute').textContent = sound.on ? 'Ton: an' : 'Ton: a
 sound.onchange();
 // Jede Bedienung gibt den Ton frei, nur nicht der Ton-Knopf: Der entscheidet selbst.
 const freeSound = e => { if (!e.target.closest?.('#mute')) sound.unlock(); };
+$('#fresh').onclick = e => {
+  e.currentTarget.blur();
+  if (!S || opening || ((S.players.length || S.phase !== 'lobby') && !confirm('Neue Lobby mit neuer PIN öffnen? Das jetzige Spiel endet hier, und alle scannen den QR-Code neu.'))) return;
+  opening = true; skipCine?.(); clearTimeout(draftEnd); draft = null; create();
+};
 $('#full').onclick = e => { if (e.detail) e.currentTarget.blur(); document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); };
 addEventListener('pointerdown', freeSound);
 addEventListener('keydown', e => {
@@ -69,6 +74,7 @@ let resizing;
 addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(rebuild, 150); });
 
 function update(s) {
+  if (S && S.pin !== s.pin) shown = ''; // neue Lobby: alles neu aufbauen, auch wenn vorher schon eine Lobby zu sehen war
   const old = S; S = s; got = performance.now();
   const key = s.phase + s.round;
   if (key !== shown) {
