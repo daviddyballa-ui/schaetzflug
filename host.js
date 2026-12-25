@@ -305,10 +305,14 @@ async function showPicks(s) {
   const q = s.q, byId = new Map(s.players.map(p => [p.id, p])), res = s.results.filter(r => byId.has(r.id)), right = res.filter(r => r.tier === 'richtig');
   const missing = s.players.filter(p => !res.some(r => r.id === p.id)).map(p => esc(p.name));
   const chosen = v => `<div class="who">${s.players.map(p => res.find(r => r.id === p.id)).filter(r => r?.guess === v).map(r => `<span>${headSvg(byId.get(r.id).av)}<i>${esc(byId.get(r.id).name)}${r.tier === 'richtig' ? `<em class="wait">${secs(r.ms)} s, +${num(r.points)} m</em>` : ''}</i></span>`).join('')}</div>`;
-  const crowd = Math.max(0, ...q.o.map(v => res.filter(r => r.guess === v).length)); // so viele Köpfe muss eine Kachel fassen
-  scene.innerHTML = `<div class="res"><p class="qline">${esc(q.q)}</p><div class="tiles big ${crowd > 12 ? 'many crowd' : crowd > 6 ? 'many' : ''}">${q.o.map((v, i) => tile(q, v, i, chosen(v))).join('')}</div>
+  scene.innerHTML = `<div class="res"><p class="qline">${esc(q.q)}</p><div class="tiles big">${q.o.map((v, i) => tile(q, v, i, chosen(v))).join('')}</div>
     <div class="pass sum wait"><div><p>Richtig ist</p><p class="big num">${num(q.a, q.year)}${q.u ? ` <small>${esc(q.u)}</small>` : ''}</p></div><div><p>${esc(q.i)}</p>${missing.length ? `<p class="none">Ohne Tipp: ${missing.join(', ')}</p>` : ''}</div><button class="go wait" data-main>${s.round >= s.rounds ? 'Zur Siegerehrung' : 'Weiter'}</button></div></div>`;
   const btn = $('[data-main]', scene); btn.onclick = next;
+  // Viele auf einer Antwort: Köpfe und Namen schrumpfen, bis alle in die Kachel passen.
+  // Erst etwas kleiner, dann ohne die Zeiten, dann noch kleiner.
+  for (const e of $$('.tile', scene)) for (const [crowd, k] of [[0, 1], [0, .9], [0, .8], [0, .7], [1, .9], [1, .8], [1, .7], [1, .6], [1, .5], [1, .4], [1, .32]]) {
+    e.classList.toggle('crowd', !!crowd); e.style.setProperty('--k', k); if (e.scrollHeight <= e.clientHeight) break;
+  }
   const open = () => { $$('.tile', scene).forEach((e, i) => e.classList.add(q.o[i] === q.a ? 'right' : 'wrong')); $$('.tile em', scene).forEach(e => e.classList.remove('wait')); $('.sum').classList.remove('wait'); };
   const finish = () => { btn.classList.remove('wait'); if (!s.sinceMs || document.activeElement === document.body) btn.focus({ preventScroll: true }); };
   if (reduced || s.sinceMs > 6000) { open(); return finish(); }
