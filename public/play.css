@@ -123,3 +123,11 @@ dd { margin: 0; white-space: nowrap; }
 .info { border-top: 2px solid var(--line); padding-top: 10px; }
 #standing { display: grid; gap: 8px; }
 .gap { font-size: 1.1rem; }
+
+/* ---------- Selfie ---------- */
+.link.selfie { background: var(--sun); color: var(--ink); }
+.link:disabled { opacity: .6; }
+.viewBuild .bar { gap: 8px; }
+.hint { background: #14213d; color: #fff; border-radius: 12px; padding: 8px 14px; text-align: center; font-size: .95rem; text-wrap: balance; }
+.hint[hidden] { display: none; }
+@media (max-width: 350px) { .viewBuild .link { padding: 0 9px; gap: 6px; font-size: .95rem; } }
