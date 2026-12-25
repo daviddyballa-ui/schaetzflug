@@ -1,15 +1,15 @@
-// Figuren und Flugzeuge als SVG. Eine Figur ist nur ein Satz Zahlen: {skin, hair, hairColor, face, hat, color}
+// Figuren und Flugzeuge als SVG. Eine Figur ist nur ein Satz Zahlen: {skin, hair, hairColor, eyes, face, hat, color}
 // Licht: Der Mond steht oben rechts (kühle Lichtkante), das Dorf strahlt von unten warm zurück.
 // Bewusst ohne SVG-Filter: bis zu 20 Flugzeuge bewegen sich gleichzeitig. Volumen kommt aus Verläufen und versetzten Kopien.
 const SKIN = ['#ffdcc2', '#f6c49b', '#dfa273', '#c08053', '#915a39', '#68412d'];
 const HAIR = ['#2f2730', '#5f3a28', '#9a6231', '#eab54a', '#dd6428', '#a4abb8', '#f1f1ee', '#e4588f'];
-const IRIS = ['#7a4a24', '#3f7fc4', '#4d8f55', '#5b3a22', '#2f8f9d'];
+const IRIS = ['#7a4a24', '#40261a', '#c07a1c', '#3f9a4d', '#2f9fae', '#2f74d0', '#7d8aa3', '#8a55cf'];
 export const PLANES = [
   ['#ff6b35', '#c8431a'], ['#ffd23f', '#d99a00'], ['#37cf8e', '#13915c'], ['#46bdf5', '#1580b8'], ['#ff7fb5', '#d0437f'], ['#a98bff', '#6c4bd6'],
   ['#f04452', '#ac1f30'], ['#eef2f7', '#9fb0c6'], ['#12b5a6', '#0a7a70'], ['#a6dc2c', '#6c9a0c'], ['#5b7cfa', '#2f4cc4'], ['#c98a5a', '#8c5730'],
 ];
 const INK = '#1a1430', MOON = '#dcebff', NIGHT = '#21134a';
-export const OPTIONS = { color: PLANES.length, skin: SKIN.length, hair: 9, hairColor: HAIR.length, face: 8, hat: 9 };
+export const OPTIONS = { color: PLANES.length, skin: SKIN.length, hair: 9, hairColor: HAIR.length, eyes: IRIS.length, face: 8, hat: 9 };
 export const randomAvatar = () => Object.fromEntries(Object.entries(OPTIONS).map(([k, n]) => [k, Math.floor(Math.random() * n)]));
 
 // ---------- Werkzeug ----------
@@ -116,7 +116,7 @@ const hats = [
 /** Kopf um den Nullpunkt, etwa 60 breit und 90 hoch. */
 export function headG(av) {
   const u = uid(), s = SKIN[av.skin], hc = HAIR[av.hairColor], h = hairFor(av), [hatDefs, hat] = hats[av.hat](u);
-  const hi = mix(hc, '#ffe9c9', .3), lo = mix(mix(hc, '#8a2f2a', .3), NIGHT, .28), iris = IRIS[(av.skin * 2 + av.hairColor) % IRIS.length];
+  const hi = mix(hc, '#ffe9c9', .3), lo = mix(mix(hc, '#8a2f2a', .3), NIGHT, .28), iris = IRIS[av.eyes ?? 0];
   return `<g class="head"><defs>${rad(u + 's', [[0, mix(s, '#fff4df', .5)], [.45, s], [.8, mix(s, '#b2436a', .17)], [1, mix(s, NIGHT, .36)]], .62, .32, .78)}${lin(u + 'l', [[0, mix(s, '#a83a5c', .2)], [1, s]])}
     <linearGradient id="${u}h" gradientUnits="userSpaceOnUse" x1="14" y1="-46" x2="-12" y2="34">${stops([[0, hi], [.35, hc], [1, lo]])}</linearGradient>${lin(u + 'b', [[0, mix(lo, NIGHT, .06)], [1, mix(lo, NIGHT, .26)]])}${rad(u + 'i', [[0, mix(iris, '#ffffff', .1)], [.55, iris], [1, mix(iris, '#0c0618', .55)]], .5, .8, .75)}
     ${rad(u + 'c', [[0, '#ff4f5e', .5], [1, '#ff4f5e', 0]])}${av.face === 3 ? lin(u + 'g', [[0, '#1b1642'], [.5, '#4a3b8f'], [.8, '#e8638a'], [1, '#ffb35c']]) : ''}${hatDefs}</defs>

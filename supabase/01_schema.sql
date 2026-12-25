@@ -39,7 +39,7 @@ $$;
 
 create function schaetzflug.avatar(a jsonb) returns jsonb language sql immutable set search_path = '' as $$
   select jsonb_object_agg(k, case when a->>k ~ '^\d{1,2}$' and (a->>k)::int < n then (a->>k)::int else 0 end)
-  from (values ('skin', 6), ('hair', 9), ('hairColor', 8), ('face', 8), ('hat', 9), ('color', 12)) t(k, n)
+  from (values ('skin', 6), ('hair', 9), ('hairColor', 8), ('eyes', 8), ('face', 8), ('hat', 9), ('color', 12)) t(k, n)
 $$;
 
 -- Was alle sehen dürfen. Antwort und Tipps stehen erst ab der Auflösung drin.
