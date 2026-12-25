@@ -150,13 +150,15 @@ function render() {
     screen = key;
     clearInterval(clock);
     app.className = 'screen ' + view.name;
-    app.innerHTML = view();
+    app.innerHTML = view() + (EXIT.has(view) ? '<button type="button" class="quiet" data-do="out">Zur Startseite</button>' : '');
     app.scrollTop = 0;
     after[view.name]?.();
   }
   update?.();
   sky.set(!state || state.phase === 'lobby' ? 0 : state.phase === 'final' ? 1 : state.round / state.rounds);
 }
+// Ausgang aus einem laufenden oder abgebrochenen Spiel. Nicht beim Tippen, damit niemand aus Versehen rausfliegt.
+const EXIT = new Set([viewIntro, viewSent, viewLook, viewResult, viewBoard]);
 const after = {};
 
 const head = right => `<header class="bar"><b>Frage ${state.round} von ${state.rounds}</b><span>${right ?? esc(state.q.cat)}</span></header>`;
@@ -312,6 +314,7 @@ const actions = {
   leave() { net.send({ t: 'leave' }); dropSession(); },
   // Am Ende nur die Seite verlassen: So bleibt man auf dem Siegertreppchen stehen.
   other() { store.set('session', null); location.href = './'; },
+  out() { if (confirm('Spiel verlassen? Mit PIN und demselben Namen kommst du zurück.')) actions.other(); },
   submit: () => submitGuess(),
 };
 app.addEventListener('click', e => {
