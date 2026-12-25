@@ -5,6 +5,7 @@ body { font-size: calc(var(--u) * 1.5); }
 #hud .hud-pin b { font-size: 1.35em; margin-left: .3em; }
 .hud-tools { display: flex; gap: .4em; }
 .hud-tools button { padding: .45em .9em; border-radius: 10px; background: #0d1c3dcc; color: #fff; }
+#mute { min-width: 6.4em; }
 .hud-tools button:hover { background: #0d1c3d; }
 #track { flex: 1; display: flex; gap: .4em; list-style: none; padding: 0; }
 #track li { flex: 1; height: .45em; border-radius: 9px; background: #ffffff40; }
