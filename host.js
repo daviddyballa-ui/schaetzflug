@@ -94,7 +94,7 @@ addEventListener('keydown', e => {
 
 /** Schrift so groß wie möglich, ohne dass etwas aus der Karte ragt. */
 function fitText(box, max, min) {
-  const t = $('.txt', box), fig = $('figure', box), css = getComputedStyle(box), pad = parseFloat(css.paddingTop) * 2 + (fig && css.flexDirection !== 'row' ? fig.offsetHeight + parseFloat(css.rowGap) : 0);
+  const t = $('.txt', box), css = getComputedStyle(box), pad = parseFloat(css.paddingTop) * 2;
   for (let q = max; q >= min; q -= .2) { box.style.setProperty('--q', q); if (t.offsetHeight <= box.clientHeight - pad && t.scrollWidth <= t.clientWidth) return; }
 }
 
@@ -142,18 +142,16 @@ const screens = {
   intro(s) {
     sound.music(null); sound.takeoff();
     scene.innerHTML = `<div class="intro"><p>${s.double ? `<b class="twice">${t`Finale: Diese Frage zählt doppelt`}</b>` : t`Frage ${s.round} von ${s.rounds}`}</p><h2>${esc(s.q.cat)}</h2><p class="iq">${esc(s.q.q)}</p>${s.q.pick ? `<p class="fast">${t`Vier Antworten: Wer schnell richtig tippt, fliegt höher.`}</p>` : ''}</div>`;
-    if (s.q.img) new Image().src = s.q.img; // schon laden, damit es mit der Frage erscheint
   },
   question(s) {
     sound.music('question');
     const end = performance.now() + s.duration - s.sinceMs;
     const pilot = s.players.toSorted((a, b) => b.score - a.score)[0];
-    scene.innerHTML = `<div class="ask"><div class="pass ${s.q.img ? 'pic' : ''}"><div class="txt"><p class="cat">${esc(s.q.cat)}</p><h2>${esc(s.q.q)}</h2><p class="unit">${s.q.o ? '' : s.q.year ? t`Gesucht ist eine Jahreszahl.` : s.q.u ? t`Antwort in ${`<b>${esc(s.q.u)}</b>`}` : t`Gesucht ist eine Zahl.`}</p></div>${s.q.img ? `<figure><img class="bg" src="${esc(s.q.img)}" alt=""><img src="${esc(s.q.img)}" alt=""><figcaption><a href="./bilder.html" target="_blank" tabindex="-1">${esc(s.q.credit)}</a></figcaption></figure>` : ''}</div>${s.q.o ? `<div class="tiles">${s.q.o.map((v, i) => tile(s.q, v, i)).join('')}</div>` : ''}
+    scene.innerHTML = `<div class="ask"><div class="pass"><div class="txt"><p class="cat">${esc(s.q.cat)}</p><h2>${esc(s.q.q)}</h2><p class="unit">${s.q.o ? '' : s.q.year ? t`Gesucht ist eine Jahreszahl.` : s.q.u ? t`Antwort in ${`<b>${esc(s.q.u)}</b>`}` : t`Gesucht ist eine Zahl.`}</p></div></div>${s.q.o ? `<div class="tiles">${s.q.o.map((v, i) => tile(s.q, v, i)).join('')}</div>` : ''}
       <div class="runway"><div class="strip"><i></i>${pilot ? planeSvg(pilot.av) : ''}</div><span class="secs mono"></span></div>
       <div class="crew ${s.players.length > 10 ? 'many' : ''}">${s.players.map(p => `<div class="kid" data-id="${p.id}">${headSvg(p.av)}<span>${esc(p.name)}</span></div>`).join('')}</div>
       <div class="foot"><span id="done"></span><button class="plain" id="now">${t`Jetzt auflösen`}</button></div></div>`;
     $('#now').onclick = next;
-    const pic = $('.ask figure img:not(.bg)'); if (pic) pic.onerror = () => { $('.ask figure')?.remove(); $('.ask .pass')?.classList.remove('pic'); fitText($('.ask .pass'), 6.4, 2.6); };
     fitText($('.ask .pass'), 6.4, 2.6); document.fonts.ready.then(() => $('.ask') && fitText($('.ask .pass'), 6.4, 2.6));
     let last = null;
     const tick = () => {

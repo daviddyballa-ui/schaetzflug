@@ -207,7 +207,7 @@ function viewHome() {
         <a class="go wide sun" href="./host.html?neu">${t`Neues Spiel starten`}</a>
         ${open?.pin ? `<a class="second" href="./host.html">${t`Zurück zu Spiel ${esc(open.pin)}`}</a>` : ''}
       </section>
-    </div><p class="hobby">${t`Ein kostenloses Hobbyprojekt, ohne Werbung und ohne Anmeldung.`}</p><nav class="legal"><a href="./bilder.html">${t`Bildnachweise`}</a></nav>`;
+    </div><p class="hobby">${t`Ein kostenloses Hobbyprojekt, ohne Werbung und ohne Anmeldung.`}</p>`;
 }
 function viewJoin() {
   return `<form id="join" novalidate>${pass(`
@@ -380,12 +380,10 @@ function viewIntro() {
   const { q } = state;
   return `${head()}<div class="card center intro"><div class="mine small"><div class="bob">${planeSvg(me().av)}</div></div>
     ${state.double ? `<p class="tag">${t`Finale: doppelte Höhe`}</p>` : ''}
-    ${shot(q)}${q.q ? `<h1 class="mid">${esc(q.q)}</h1><p class="soft">${q.pick ? t`Gleich kommen vier Antworten. Wer schnell ist, fliegt höher.` : t`Lies schon mal, gleich läuft die Zeit.`}</p>` : `<h1>${esc(q.cat)}</h1>`}</div>`;
+    ${q.q ? `<h1 class="mid">${esc(q.q)}</h1><p class="soft">${q.pick ? t`Gleich kommen vier Antworten. Wer schnell ist, fliegt höher.` : t`Lies schon mal, gleich läuft die Zeit.`}</p>` : `<h1>${esc(q.cat)}</h1>`}</div>`;
 }
 after.viewIntro = () => say(`${t`Frage ${state.round} von ${state.rounds}`}. ${state.double ? t`Finale: doppelte Höhe` + '. ' : ''}${state.q.q ?? state.q.cat}`);
 
-/** Foto zur Frage. In der Gruppe hängt es auf dem großen Bildschirm, alleine steht es hier. */
-const shot = q => (solo && q.img ? `<figure class="shot"><img src="./${esc(q.img)}" alt=""><figcaption>${esc(q.credit)}</figcaption></figure>` : '');
 const KEYS = ['1', '2', '3', 'del', '4', '5', '6', '7', '8', '9', '000', '0', ','];
 const KEY_LABEL = { del: 'Löschen', ',': 'Komma', '000': 'Drei Nullen' };
 const BACK = '<svg viewBox="0 0 28 20" width="30" height="22" aria-hidden="true"><path d="M9 2H24Q26 2 26 4V16Q26 18 24 18H9L2 10Z M13 7L19 13M19 7L13 13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/></svg>';
@@ -393,7 +391,7 @@ function viewAsk() {
   if (input.round !== state.round) input = noInput(state.round);
   const { q } = state;
   return `${head('<span id="secs" class="mono"></span>')}<div class="time"><i id="time"></i></div>
-    <div class="card ask">${shot(q)}<h1 id="q">${esc(q.q)}</h1></div>
+    <div class="card ask"><h1 id="q">${esc(q.q)}</h1></div>
     <div class="card guess"><output id="guess" class="mono" aria-label="${t`Dein Tipp`}"></output><span>${q.year ? t`Jahreszahl` : esc(q.u)}</span></div>
     <div class="keys ${q.year ? 'year' : ''}">${KEYS.filter(k => !q.year || (k !== ',' && k !== '000')).map(k =>
       `<button type="button" data-key="${k}" class="mono k-${k === ',' ? 'comma' : k}" ${KEY_LABEL[k] ? `aria-label="${t(KEY_LABEL[k])}"` : ''}>${k === 'del' ? BACK : k === ',' ? seps().dec : k}</button>`).join('')}</div>
@@ -404,7 +402,7 @@ function viewPick() {
   if (input.round !== state.round) input = noInput(state.round);
   const { q } = state;
   return `${head('<span id="secs" class="mono"></span>')}<div class="time"><i id="time"></i></div>
-    <div class="card ask">${shot(q)}<h1 id="q">${esc(q.q)}</h1></div>
+    <div class="card ask"><h1 id="q">${esc(q.q)}</h1></div>
     <div class="picks">${q.o.map((v, i) => `<button type="button" data-pick="${v}" class="p${i}"><b>${'ABCD'[i]}</b><span class="mono" style="--n:${widthOf(num(v, q.year))}">${tight(num(v, q.year))}</span>${q.u ? `<small>${esc(q.u)}</small>` : ''}</button>`).join('')}</div>`;
 }
 after.viewPick = () => {

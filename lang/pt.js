@@ -303,7 +303,6 @@ export const ui = {
   "In der Stratosphäre": "Na estratosfera",
   "Im Weltall": "No espaço",
   "Diesen Flug gibt es nicht mehr. Starte einfach einen neuen.": "Este voo não existe mais. Comece um novo.",
-  "Bildnachweise": "Créditos das fotos",
   "Ein kostenloses Hobbyprojekt, ohne Werbung und ohne Anmeldung.": "Um projeto feito por hobby e gratuito, sem anúncios nem cadastro.",
   "Impressum": "Aviso legal",
   "Datenschutz": "Privacidade",
