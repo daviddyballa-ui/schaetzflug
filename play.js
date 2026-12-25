@@ -1,4 +1,4 @@
-import { $, $$, esc, num, FINISH, diffText, connect, store } from './common.js';
+import { $, $$, esc, num, FINISH, diffText, connect, store, uuid } from './common.js';
 import { OPTIONS, randomAvatar, headSvg, planeSvg } from './art.js';
 import { createSky } from './sky.js';
 
@@ -25,6 +25,7 @@ let waitingFor = null;  // 'pin' = PIN wird geprüft, 'join' = Beitritt läuft
 let input = noInput(0); // sent = abgeschickter Tipp, auch wenn der Server ihn noch nicht bestätigt hat
 let seenSession = false; // auf dieser Seite schon mitgespielt
 let taken = false;
+let joinKey = uuid();   // bleibt über alle Versuche gleich, damit niemand doppelt beitritt
 let clock, revealTimer;
 
 function cleanAvatar(av) {
@@ -51,7 +52,7 @@ const net = connect({
     if (ok) $('#net').hidden = true;
     else netTimer = setTimeout(() => { $('#net').hidden = false; }, 400);
   },
-  onMessage(m) { handlers[m.t]?.(m); },
+  onMessage(m, sent) { handlers[m.t]?.(m, sent); },
 });
 
 const handlers = {
@@ -74,12 +75,13 @@ const handlers = {
     if (editing && m.phase !== 'lobby') finishEdit(); // Spiel geht los: Figur so übernehmen, wie sie ist
     render();
   },
-  error(m) {
+  error(m, sent) {
     if (m.code === 'answer') { // Tipp kam nicht an: Ziffern stehen noch da
-      if (state && state.guess == null) { input.sent = null; input.failed = true; render(); }
+      if (state && (!sent || sent.round === state.round)) { state.guess = null; input.sent = null; input.failed = true; render(); }
       return;
     }
     if (session) { // Wiedereinstieg hat nicht geklappt
+      if (sent?.t === 'join' && sent.token !== session.token) return; // Antwort auf eine überholte Anfrage
       if (m.code === 'gone' || m.code === 'pin') dropSession(seenSession ? 'Das Spiel gibt es nicht mehr. Gib eine neue PIN ein.' : '', seenSession);
       return;
     }
@@ -95,11 +97,12 @@ const handlers = {
     const field = $(`#${form.error.code}`);
     field?.focus(); field?.select();
   },
+  gone() { if (session) dropSession('Das Spiel gibt es nicht mehr. Gib eine neue PIN ein.', true); },
   kicked() { dropSession('Du bist nicht mehr in der Runde. Du kannst wieder einsteigen.'); },
 };
 
 function dropSession(note = '', forgetPin = false) {
-  session = null; state = null; editing = null; waitingFor = null;
+  session = null; state = null; editing = null; waitingFor = null; joinKey = uuid();
   store.set('session', null);
   input = noInput(0);
   if (forgetPin) { form.pin = ''; form.showPin = true; }
@@ -109,7 +112,7 @@ function dropSession(note = '', forgetPin = false) {
 }
 // Ein Wiedereinstieg ohne Schlüssel verrät, ob es die PIN gibt, ohne beizutreten.
 const askPin = () => net.send({ t: 'join', pin: form.pin, resume: true });
-const sendJoin = () => net.send({ t: 'join', pin: form.pin, name: form.name, av: avatar });
+const sendJoin = () => net.send({ t: 'join', pin: form.pin, name: form.name, av: avatar, token: joinKey });
 
 // ---------- Ansicht wählen ----------
 function pick() {

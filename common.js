@@ -57,7 +57,7 @@ export function connect({ onOpen, onMessage, onStatus }) {
         if (fresh) { last = null; me = { pin: m.pin, token: m.token, id: m.id, host: m.t === 'created' }; }
         onMessage(m); if (fresh) listen(m.pin); again();
       } else if (m.t === 'state') { if (me && m.pin === me.pin) take(m, true); }
-      else { if (m.t === 'kicked' || m.t === 'gone') { if (sent && me && sent.token !== me.token) continue; forget(); } onMessage(m); }
+      else { if (m.t === 'kicked' || m.t === 'gone') { if (sent && me && sent.token !== me.token) continue; forget(); } onMessage(m, sent); }
     }
   }
   function again(ms = live ? 5000 : 1200) { clearTimeout(poll); if (me) poll = setTimeout(ask, ms); }
@@ -76,7 +76,11 @@ export function connect({ onOpen, onMessage, onStatus }) {
         try { return deliver(await rpc(full), full); } catch {
           failed();
           // Beitreten und Erstellen warten, bis das Netz wieder da ist. Alles andere gibt nach drei Versuchen auf.
-          if (n >= 2 && !['join', 'create', 'resumeHost'].includes(m.t)) return m.t === 'answer' && onMessage({ t: 'error', code: 'answer', text: '' });
+          if (n >= 2 && !['join', 'create', 'resumeHost'].includes(m.t)) {
+            if (m.t !== 'answer') return;
+            if (me?.round === m.round) me.guess = null;
+            return onMessage({ t: 'error', code: 'answer', text: '' }, full);
+          }
           await new Promise(r => setTimeout(r, Math.min(4000, 500 * 2 ** n)));
         }
       }
@@ -88,6 +92,8 @@ export function connect({ onOpen, onMessage, onStatus }) {
   addEventListener('online', () => ask());
   return { send };
 }
+/** Zufälliger Schlüssel. crypto.randomUUID gibt es nur auf sicheren Seiten, das lokale WLAN-Spiel braucht den zweiten Weg. */
+export const uuid = () => crypto.randomUUID?.() ?? '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
 export const store = {
   get(k, d = null) { try { return JSON.parse(localStorage.getItem('schaetzflug.' + k)) ?? d; } catch { return d; } },
   set(k, v) { try { v == null ? localStorage.removeItem('schaetzflug.' + k) : localStorage.setItem('schaetzflug.' + k, JSON.stringify(v)); } catch {} },

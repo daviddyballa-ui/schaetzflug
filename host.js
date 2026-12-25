@@ -1,4 +1,4 @@
-import { $, $$, esc, num, withUnit, diffText, connect, store, reduced } from './common.js';
+import { $, $$, esc, num, withUnit, diffText, connect, store, reduced, uuid } from './common.js';
 import { headSvg, planeSvg, figureSvg, PLANES } from './art.js';
 import { createSky } from './sky.js';
 import { qrSvg } from './vendor.js';
@@ -25,15 +25,16 @@ const net = connect({
   },
 });
 /** Kennung für „Bisher gewonnen“: gilt für diesen Browser. */
-const club = store.get('club') || crypto.randomUUID(); store.set('club', club);
+const club = store.get('club') || uuid(); store.set('club', club);
 function create() { net.send({ t: 'create', club, seen: store.get('seen', []), settings: { rounds: 20, ...store.get('settings', {}), custom: own } }); }
 const next = () => { sound.unlock(); net.send({ t: 'next', from: S.phase }); };
 
 // ---------- Rahmen ----------
-$('#mute').onclick = () => { sound.unlock(); sound.toggle(); label(); };
+// Fokus abgeben, sonst schaltet Enter danach den Ton statt das Spiel weiter.
+$('#mute').onclick = e => { sound.unlock(); sound.toggle(); label(); if (e.detail) e.currentTarget.blur(); };
 const label = () => ($('#mute').textContent = sound.muted ? 'Ton an' : 'Ton aus');
 label();
-$('#full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
+$('#full').onclick = e => { if (e.detail) e.currentTarget.blur(); document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); };
 addEventListener('pointerdown', () => sound.unlock());
 addEventListener('keydown', e => {
   sound.unlock();
@@ -51,11 +52,23 @@ function fitText(box, max, min) {
   for (let q = max; q >= min; q -= .2) { box.style.setProperty('--q', q); if (box.scrollHeight <= box.clientHeight) return; }
 }
 
+let got = 0, busy = false, stale = false; // Ankunft des letzten Stands; Auflösung läuft gerade; Fenster hat sich dabei geändert
+/** Nach neuer Fenstergröße alles neu ausmessen, ohne Animationen zu wiederholen. */
+function rebuild() {
+  if (!S || S.phase === 'intro') return;
+  if (S.phase === 'lobby') return layoutHangar($('.hangar'), S.players.length);
+  if (S.phase === 'question') return fitText($('.ask .pass'), 6.4, 2.6);
+  if (busy) { stale = true; return; }
+  shown = ''; update({ ...S, sinceMs: Math.max(9999, S.sinceMs + performance.now() - got) });
+}
+let resizing;
+addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(rebuild, 150); });
+
 function update(s) {
-  const old = S; S = s;
+  const old = S; S = s; got = performance.now();
   const key = s.phase + s.round;
   if (key !== shown) {
-    cleanup.forEach(f => f()); cleanup = []; skipCine = null;
+    cleanup.forEach(f => f()); cleanup = []; skipCine = null; busy = stale = false;
     shown = key;
     $('#hud').hidden = false;
     $('#hudPin').textContent = s.pin; $('.hud-pin').hidden = s.phase === 'lobby';
@@ -112,8 +125,9 @@ const screens = {
     scene.innerHTML = `<div class="board"><div class="air"></div><div class="bfoot"><span>${s.round + 1 === s.rounds ? 'Die nächste Frage ist das Finale und zählt doppelt.' : `Noch ${s.rounds - s.round} Fragen`}</span><button class="plain" id="stop">Spiel hier beenden</button><button class="go" data-main>Nächste Frage</button></div></div>`;
     $('[data-main]').onclick = next;
     $('#stop').onclick = () => confirm('Jetzt aufhören und gleich zur Siegerehrung?') && net.send({ t: 'next', from: 'board', end: true });
+    if (n > 10) return boardList(s, ps);
     const air = $('.air'), W = air.clientWidth, H = air.clientHeight, u = parseFloat(getComputedStyle(document.body).fontSize) / 1.5;
-    const slot = Math.min(W * .94 / Math.max(n, 1), u * 22), pw = slot * .86, colH = pw * .625 + u * 4.6;
+    const slot = Math.min(W * .94 / Math.max(n, 1), u * 22), pw = slot * .86, word = Math.max(...ps.flatMap(p => p.name.split(/[\s-]+/).map(w => w.length))), cf = Math.max(12, Math.min(u * 1.7, slot / 6.5, pw * 1.5 / word)), long = ps.some(p => p.name.length * cf * .6 > pw * .94), colH = pw * .625 + cf * 1.25 * (long ? 3 : 2) + u * 1;
     const top = Math.max(1000, ...ps.map(p => p.score)), room = Math.max(10, H - colH - u);
     // Spät im Spiel sind alle hoch oben. Dann zählt der Ausschnitt, in dem man die Abstände noch sieht.
     const low = Math.min(...ps.map(p => p.prev)), base = low > top * .4 ? low - (top - low) * .15 : 0;
@@ -121,7 +135,7 @@ const screens = {
     const step = [100, 250, 500, 1000, 2000, 2500, 5000].find(x => (top - base) / x <= 5) || 10000;
     let html = '';
     for (let v = Math.ceil(base / step) * step; v <= top; v += step) html += `<div class="lvl" style="bottom:${y(v)}px">${num(v)} m</div>`;
-    air.innerHTML = html + ps.map((p, i) => `<div class="col ${p.score === ps[0].score && p.score ? 'lead' : ''}" style="width:${pw}px;left:${(W - slot * n) / 2 + slot * i + (slot - pw) / 2}px;--cf:${Math.max(12, Math.min(u * 1.7, slot / 6.5))}px">${planeSvg(p.av)}<div class="who"><span>${esc(p.name)}</span><b class="num" data-v></b></div></div>`).join('');
+    air.innerHTML = html + ps.map((p, i) => `<div class="col ${p.score === ps[0].score && p.score ? 'lead' : ''}" style="width:${pw}px;left:${(W - slot * n) / 2 + slot * i + (slot - pw) / 2}px;--cf:${cf}px">${planeSvg(p.av)}<div class="who"><span>${esc(p.name)}</span><b class="num" data-v></b></div></div>`).join('');
     const t0 = performance.now() - (s.sinceMs > 3000 || reduced ? 9999 : -500);
     if (s.sinceMs < 3000) later(() => sound.climb(), 500);
     const cols = $$('.col', air);
@@ -138,15 +152,20 @@ const screens = {
   final(s) {
     const ps = s.players.toSorted((a, b) => b.score - a.score), best = ps[0]?.score || 0, fresh = s.sinceMs < 3000 && !reduced;
     ps.forEach((p, i) => (p.place = i && p.score === ps[i - 1].score ? ps[i - 1].place : i + 1));
-    const champs = best ? ps.filter(p => p.place === 1) : [], top = best ? ps.slice(0, 3).filter(p => p.score) : [];
+    const champs = best ? ps.filter(p => p.place === 1) : [], top = champs.length > 3 ? champs.slice(0, 5) : best ? ps.slice(0, 3).filter(p => p.score) : [], many = ps.length > 10;
     const title = !best ? 'Heute hebt niemand ab' : champs.length > 3 ? `${champs.length} Leute gewinnen` : `${list(champs.map(p => esc(p.name)))} ${champs.length > 1 ? 'gewinnen' : 'gewinnt'}!`;
     // Aufgestellt wird wie im Sport: Zweiter, Erster, Dritter. Gezeigt wird vom dritten Platz aufwärts.
-    const order = [1, 0, 2].map(i => top[i]).filter(Boolean), at = p => (top.length - 1 - top.indexOf(p)) * 1300 + 500, done = (top.length - 1) * 1300 + 900;
-    scene.innerHTML = `<div class="podium"><section class="champ"><h2>${title}</h2><div class="steps">${order.map(p => `<div class="step p${p.place}"><div class="stand">${figureSvg(p.av, p.place === 1 ? 'cheer' : '')}</div><div class="block"><b>${p.place}</b><span>${esc(p.name)}</span><em class="num">${num(p.score)} m</em></div></div>`).join('')}</div></section>
-      <section class="pass rank"><h3>Rangliste</h3><ol>${ps.map(p => `<li><span class="num">${p.place}</span>${headSvg(p.av)}<span>${esc(p.name)}</span><b class="num">${num(p.score)} m</b></li>`).join('')}</ol><button class="go" data-main>Noch ein Flug</button></section></div>`;
+    const beat = top.length > 3 ? 600 : 1300, order = [3, 1, 0, 2, 4].map(i => top[i]).filter(Boolean), at = p => (top.length - 1 - top.indexOf(p)) * beat + 500, done = (top.length - 1) * beat + 900;
+    scene.innerHTML = `<div class="podium ${many ? 'many' : ''}"><section class="champ"><h2>${title}</h2><div class="steps">${order.map(p => `<div class="step p${p.place}"><div class="stand">${figureSvg(p.av, p.place === 1 ? 'cheer' : '')}</div><div class="block"><b>${p.place}</b><span>${esc(p.name)}</span><em class="num">${num(p.score)} m</em></div></div>`).join('')}</div></section>
+      <section class="pass rank"><h3>Rangliste</h3><ol>${ps.map(p => `<li><span class="num">${p.place}</span>${many ? '' : headSvg(p.av)}<span class="nm">${esc(p.name)}</span><b class="num">${num(p.score)} m</b></li>`).join('')}</ol><button class="go" data-main>Noch ein Flug</button></section></div>`;
     $('[data-main]').onclick = next;
-    const ol = $('.rank ol');
-    for (let f = 1.9; f >= .8; f -= .05) { ol.style.setProperty('--rf', f); if (ol.scrollHeight <= ol.clientHeight) break; }
+    const ol = $('.rank ol'), champ = $('.champ'), h2 = $('h2', champ), uu = Math.min(innerWidth / 100, innerHeight * .0178);
+    const fit = () => {
+      for (let f = 1.9; f >= .8; f -= .05) { ol.style.setProperty('--rf', f); if (ol.scrollHeight <= ol.clientHeight && $$('.nm', ol).every(e => e.scrollWidth <= e.clientWidth)) break; }
+      // Überschrift nur so groß, dass sie über den Köpfen Platz hat.
+      for (let f = 4.6; f >= 2; f -= .2) { champ.style.setProperty('--hf', f); if (h2.offsetHeight <= champ.clientHeight - uu * 41) break; }
+    };
+    fit(); document.fonts.ready.then(() => ol.isConnected && fit());
     if (!best) return sound.nobody();
     if (!fresh) return sound.music('lobby');
     sound.music(null); sound.drumroll(done - 300);
@@ -164,6 +183,17 @@ const screens = {
   },
 };
 
+/** Viele Mitspieler: zwei Spalten mit großer Schrift statt winziger Flugzeuge. */
+function boardList(s, ps) {
+  const n = ps.length, half = Math.ceil(n / 2), place = p => ps.findIndex(x => x.score === p.score) + 1;
+  $('.air').innerHTML = `<ol class="blist" style="--rows:${half}">${ps.map(p => `<li class="${place(p) === 1 && p.score ? 'lead' : ''}"><span class="num">${place(p)}</span>${headSvg(p.av)}<span class="nm">${esc(p.name)}</span><em class="num">+${num(p.score - p.prev)}</em><b class="num">${num(p.score)} m</b></li>`).join('')}</ol>`;
+  if (s.sinceMs > 3000 || reduced) return;
+  sound.climb();
+  $$('.blist li').forEach((e, i) => e.animate([{ opacity: 0, transform: 'translateY(40%)' }, { opacity: 1, transform: 'none' }], { duration: 350, delay: (n - 1 - i) * 60, easing: EASE, fill: 'backwards' }));
+}
+
+let draft = null, draftEnd; // gerade geänderte Einstellungen, bis der Server nachgezogen hat
+
 /** Spaltenzahl suchen, bei der alle Flugzeuge so groß wie möglich ins Feld passen. */
 function layoutHangar(box, n) {
   const W = box.clientWidth, H = box.clientHeight, u = Math.min(innerWidth / 100, innerHeight * .0178);
@@ -171,7 +201,6 @@ function layoutHangar(box, n) {
   for (let c = 1; c <= 7; c++) { const rows = Math.ceil(Math.max(n, 3) / c), w = Math.min(W / c - u, (H / rows - u * 3.6) / .66); if (w > best[0]) best = [w, c]; }
   box.style.setProperty('--cols', best[1]); box.style.setProperty('--mw', Math.min(best[0], u * 21) + 'px');
 }
-addEventListener('resize', () => S?.phase === 'lobby' && layoutHangar($('.hangar'), S.players.length));
 
 const live = {
   lobby(s, old) {
@@ -193,20 +222,27 @@ const live = {
       e.classList.toggle('off', !p.on);
     }
     have.forEach(e => e.remove());
-    const set = patch => { const v = { ...s.settings, ...patch }; store.set('settings', v); net.send({ t: 'settings', settings: { ...v, custom: own } }); };
+    const cur = () => draft ?? S.settings, conf = cur();
+    const set = patch => {
+      draft = { ...cur(), ...patch }; store.set('settings', draft); net.send({ t: 'settings', settings: { ...draft, custom: own } });
+      clearTimeout(draftEnd); draftEnd = setTimeout(() => { draft = null; if (S.phase === 'lobby') live.lobby(S, S); }, 2500);
+      live.lobby(S, S);
+    };
     const seg = (id, vals, cur, key, txt) => {
       $(id).replaceChildren(...vals.map(v => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt(v); b.setAttribute('aria-pressed', v === cur); b.onclick = () => set({ [key]: v }); return b; }));
     };
-    const sSig = JSON.stringify(s.settings) + s.customCount;
+    const sSig = JSON.stringify([conf.rounds, conf.seconds, conf.cats]) + s.customCount;
     if (box.sSig !== sSig) {
+      const act = document.activeElement, group = act?.closest('.seg')?.id, spot = group ? [...act.parentNode.children].indexOf(act) : -1;
       box.sSig = sSig;
-      seg('#sr', [5, 7, 10, 15, 20], s.settings.rounds, 'rounds', v => v);
-      seg('#st', [20, 30, 45, 60], s.settings.seconds, 'seconds', v => v + ' s');
+      seg('#sr', [5, 7, 10, 15, 20], conf.rounds, 'rounds', v => v);
+      seg('#st', [20, 30, 45, 60], conf.seconds, 'seconds', v => v + ' s');
       $('#sc').replaceChildren(...cats.map(c => {
-        const b = document.createElement('button'), on = s.settings.cats.includes(c); b.type = 'button'; b.textContent = c; b.setAttribute('aria-pressed', on);
-        b.onclick = () => set({ cats: on ? s.settings.cats.filter(x => x !== c) : [...s.settings.cats, c] }); return b;
+        const b = document.createElement('button'), on = conf.cats.includes(c); b.type = 'button'; b.textContent = c; b.setAttribute('aria-pressed', on);
+        b.onclick = () => set({ cats: on ? cur().cats.filter(x => x !== c) : [...cur().cats, c] }); return b;
       }));
       const b = document.createElement('button'); b.type = 'button'; b.textContent = s.customCount ? `Eigene Fragen: ${s.customCount}` : 'Eigene Fragen'; b.setAttribute('aria-pressed', s.customCount > 0); b.onclick = openOwn; $('#sc').append(b);
+      if (group) document.getElementById(group).children[spot]?.focus({ preventScroll: true });
       layoutHangar(box, n);
     }
     $('#start').disabled = !n;
@@ -255,9 +291,9 @@ async function showReveal(s) {
   const pw = Math.max(46, Math.min(lh * 1.5, W * .15));
   stage.style.cssText = `--pw:${pw}px;--tf:${Math.max(12, Math.min(lh * .34, Math.min(u, innerHeight * .0178) * 1.8))}px`;
   const els = lanes.map((r, i) => {
-    const p = byId.get(r.id), x = X(r.guess), far = r.guess > hi, e = document.createElement('div');
+    const p = byId.get(r.id), x = X(r.guess), far = r.guess > hi, low = r.guess < lo, e = document.createElement('div');
     e.className = 'lane'; e.style.top = lh * (i + .56) + 'px';
-    e.innerHTML = `${planeSvg(p.av)}<span class="tag ${x > W * .62 ? 'l' : 'r'}">${esc(p.name)} <b class="num">${num(r.guess, q.year)}${far ? ' »' : ''}</b><em hidden></em></span>`;
+    e.innerHTML = `${planeSvg(p.av)}<span class="tag ${x > W * .62 ? 'l' : 'r'}">${esc(p.name)} <b class="num">${low ? '« ' : ''}${num(r.guess, q.year)}${far ? ' »' : ''}</b><em hidden></em></span>`;
     e.style.transform = `translateX(${x}px)`;
     stage.append(e); return { e, x, r };
   });
@@ -281,7 +317,7 @@ async function showReveal(s) {
 
   if (reduced || s.sinceMs > 6000) { showBeam(false); return finish(); }
   if (!lanes.length) { sound.nobody(); showBeam(true); return finish(); }
-  sound.takeoff();
+  busy = true; sound.takeoff();
   els.forEach(({ e, x }, i) => {
     e.animate([{ transform: `translateX(${-W * .15}px) rotate(-3deg)` }, { transform: `translateX(${x * .8}px) rotate(1deg)`, offset: .6 }, { transform: `translateX(${x}px)` }], { duration: 2000 + (i % 4) * 130, easing: 'cubic-bezier(.35,.1,.25,1)', fill: 'backwards' });
   });
@@ -290,20 +326,22 @@ async function showReveal(s) {
   await sleep(700); showPoints(); fit();
   await sleep(2300);
   await cutscene(win.map(r => ({ ...r, p: byId.get(r.id) })), q);
-  finish();
+  if (!btn.isConnected) return; // inzwischen ging es weiter
+  busy = false;
+  stale ? rebuild() : finish();
 }
 
 // ---------- Cutscene: wer am nächsten dran war, fliegt durch den Ring mit der Zahl ----------
 function list(names) { return names.length < 2 ? names[0] : names.slice(0, -1).join(', ') + ' und ' + names.at(-1); }
 async function cutscene(win, q) {
-  const exact = win[0].tier === 'exakt', many = win.length > 1;
+  const exact = win[0].tier === 'exakt', spot = win.every(w => !w.diff), many = win.length > 1;
   const names = win.length > 3 ? `${win.length} Leute` : list(win.map(w => w.p.name));
   const same = win.every(w => w.guess === win[0].guess);
   scene.style.visibility = 'hidden';
   const show = playCutscene({
     root: cine, heroes: win.slice(0, 3).map(w => w.p.av), answerText: num(q.a, q.year), unit: q.u || '', exact, sound, sky,
-    title: exact ? `${names} ${many ? 'treffen' : 'trifft'} genau!` : `${names} ${many ? 'sind' : 'ist'} am nächsten dran`,
-    subtitle: exact ? `${withUnit(q.a, q)} ist auf den Punkt richtig` : same ? `Tipp ${num(win[0].guess, q.year)}, das ist ${diffText(win[0], q)}` : `Nur ${num(Math.abs(win[0].diff), q.year)} daneben`,
+    title: exact ? `${names} ${many ? 'treffen' : 'trifft'} ${spot ? '' : 'fast '}genau!` : `${names} ${many ? 'sind' : 'ist'} am nächsten dran`,
+    subtitle: spot ? `${withUnit(q.a, q)} ist auf den Punkt richtig` : same ? `Tipp ${num(win[0].guess, q.year)}, das ist ${diffText(win[0], q)}` : `Nur ${num(Math.abs(win[0].diff), q.year)} daneben`,
     altitude: .12 + .88 * (S.round / S.rounds),
   });
   skipCine = cine.onclick = show.skip;
@@ -339,12 +377,13 @@ function drawOwn() {
   }));
 }
 /** Deutsche Schreibweise: 1.500 ist tausendfünfhundert, 1,5 ist eineinhalb. */
-const parseDe = s => { s = s.trim().replace(/\s/g, ''); if (!/^(\d{1,3}(\.\d{3})+|\d+)(,\d+)?$/.test(s)) return NaN; return Number(s.replace(/\./g, '').replace(',', '.')); };
+const parseDe = s => { s = s.trim().replace(/\s/g, ''); if (/^\d+\.(\d{1,2}|\d{4,})$/.test(s)) return Number(s); if (!/^(\d{1,3}(\.\d{3})+|\d+)(,\d+)?$/.test(s)) return NaN; return Number(s.replace(/\./g, '').replace(',', '.')); };
 $('#oadd').onclick = () => {
-  const q = $('#oq').value.trim(), a = parseDe($('#oa').value);
-  const err = !q ? 'Schreib noch deine Frage auf.' : !Number.isFinite(a) || a > 1e15 ? 'Die Antwort muss eine Zahl sein, zum Beispiel 42 oder 1,5.' : own.length >= 40 ? 'Mehr als 40 eigene Fragen passen nicht rein.' : '';
+  const q = $('#oq').value.trim(), raw = $('#oa').value.trim(), a = parseDe(raw), year = $('#oy').checked;
+  const err = !q ? 'Schreib noch deine Frage auf.' : /^[-−–]\s*\d/.test(raw) ? 'Minuszahlen gehen leider nicht.' : !Number.isFinite(a) ? 'Die Antwort muss eine Zahl sein, zum Beispiel 42 oder 1,5.'
+    : year && (a % 1 || a > 9999) ? 'Eine Jahreszahl hat höchstens vier Ziffern, zum Beispiel 1968.' : a >= 1e13 ? 'Diese Zahl ist zu lang zum Eintippen.' : Math.round(a * 1000) / 1000 !== a ? 'Mehr als drei Stellen nach dem Komma gehen nicht.' : own.length >= 40 ? 'Mehr als 40 eigene Fragen passen nicht rein.' : '';
   $('#oerr').textContent = err; if (err) return;
-  own.push({ q, a, u: $('#oy').checked ? '' : $('#ou').value.trim(), year: $('#oy').checked, i: '' });
+  own.push({ q, a, u: year ? '' : $('#ou').value.trim(), year, i: '' });
   ['#oq', '#oa', '#ou'].forEach(i => ($(i).value = '')); $('#oy').checked = false; $('#oq').focus(); saveOwn();
 };
 $('#ownForm').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); $('#oadd').click(); } });
