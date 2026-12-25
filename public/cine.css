@@ -20,3 +20,4 @@
 #cine .cs-cap { position: absolute; left: 5%; right: 5%; bottom: 11%; text-align: center; color: #fff; opacity: 0; will-change: transform, opacity; }
 #cine .cs-cap h2 { margin: 0; line-height: 1.08; letter-spacing: -.02em; text-wrap: balance; overflow-wrap: anywhere; text-shadow: 0 .05em 0 #0a1230, 0 .08em .5em #0a1230cc; }
 #cine .cs-cap p { margin: .35em 0 0; line-height: 1.25; text-wrap: balance; text-shadow: 0 .06em .5em #0a1230; }
+#hud { transition: opacity .3s; } #hud:has(~ #cine:not([hidden])) { opacity: 0; pointer-events: none; }

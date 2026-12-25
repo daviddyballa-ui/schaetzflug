@@ -78,8 +78,8 @@ form .go { margin-top: 10px; }
 
 /* ---------- Lobby ---------- */
 .viewLobby .pass-top { text-align: center; }
-/* Himmelblaue Fläche, damit auch weiße Flugzeuge und der Propeller zu sehen sind */
-.mine { background: #9db9e3; border-radius: 14px; padding: 10px 0; }
+/* Abendhimmel mit Mond, davor heben sich alle Flugzeugfarben ab */
+.mine { background: radial-gradient(circle at 86% 20%, #ffe9b0 0 5%, #ffe9b033 6%, #0000 22%), linear-gradient(#22336b, #6c62a0 62%, #d99a8c); border-radius: 14px; padding: 10px 0; }
 .mine .bob { width: min(210px, 65%); margin: 0 auto; }
 .mine.small .bob { width: 130px; }
 .crew { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px 6px; }

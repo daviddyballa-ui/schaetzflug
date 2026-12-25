@@ -102,7 +102,7 @@ const screens = {
     const pilot = s.players.toSorted((a, b) => b.score - a.score)[0];
     scene.innerHTML = `<div class="ask"><div class="pass"><p class="cat">${esc(s.q.cat)}</p><h2>${esc(s.q.q)}</h2><p class="unit">${s.q.year ? 'Gesucht ist eine Jahreszahl.' : s.q.u ? `Antwort in <b>${esc(s.q.u)}</b>` : 'Gesucht ist eine Zahl.'}</p></div>
       <div class="runway"><div class="strip"><i></i>${pilot ? planeSvg(pilot.av) : ''}</div><span class="secs mono"></span></div>
-      <div class="crew">${s.players.map(p => `<div class="kid" data-id="${p.id}">${headSvg(p.av)}<span>${esc(p.name)}</span></div>`).join('')}</div>
+      <div class="crew ${s.players.length > 10 ? 'many' : ''}">${s.players.map(p => `<div class="kid" data-id="${p.id}">${headSvg(p.av)}<span>${esc(p.name)}</span></div>`).join('')}</div>
       <div class="foot"><span id="done"></span><button class="plain" id="now">Jetzt auflösen</button></div></div>`;
     $('#now').onclick = next;
     fitText($('.ask .pass'), 6.4, 2.6); document.fonts.ready.then(() => $('.ask') && fitText($('.ask .pass'), 6.4, 2.6));
@@ -307,11 +307,14 @@ async function showReveal(s) {
     const em = $('em', e); em.hidden = false; em.textContent = `${diffText(r, q)}, +${num(r.points)} m`;
     e.classList.toggle('win', r.rank === 1);
   });
-  // Lange Schilder dürfen nie aus dem Bild ragen.
-  const fit = () => els.forEach(({ e }) => {
-    const t = $('.tag', e); const b = t.getBoundingClientRect(), s0 = stage.getBoundingClientRect();
-    if (b.right > s0.right + 4 || b.left < s0.left - 4) { t.classList.toggle('l'); t.classList.toggle('r');
-      const c = t.getBoundingClientRect(); if (c.left < s0.left) { t.classList.remove('l'); t.classList.add('r'); t.style.left = 'auto'; t.style.right = `${-(s0.right - e.getBoundingClientRect().left)}px`; } }
+  // Schilder stehen neben dem Flugzeug, wo Platz ist. Reicht er auf keiner Seite, wird die Schrift kleiner.
+  const fit = () => els.forEach(({ e, x }) => {
+    const t = $('.tag', e); t.style.fontSize = '';
+    const need = t.offsetWidth, right = W - x - u * 1.2, left = x - pw - u * .8;
+    const side = need <= (t.classList.contains('l') ? left : right) ? t.classList.contains('l') : left > right;
+    t.classList.toggle('l', side); t.classList.toggle('r', !side);
+    const room = side ? left : right;
+    if (need > room) t.style.fontSize = Math.max(11, parseFloat(getComputedStyle(t).fontSize) * room / need * .98) + 'px';
   });
   const finish = () => { showPoints(); fit(); btn.classList.remove('wait'); if (!s.sinceMs || document.activeElement === document.body) btn.focus({ preventScroll: true }); };
 
@@ -335,7 +338,7 @@ async function showReveal(s) {
 function list(names) { return names.length < 2 ? names[0] : names.slice(0, -1).join(', ') + ' und ' + names.at(-1); }
 async function cutscene(win, q) {
   const exact = win[0].tier === 'exakt', spot = win.every(w => !w.diff), many = win.length > 1;
-  const names = win.length > 3 ? `${win.length} Leute` : list(win.map(w => w.p.name));
+  const names = win.length > 3 ? `${win.length} Leute` : list(win.map(w => w.p.name.replace(/ /g, '\u00a0')));
   const same = win.every(w => w.guess === win[0].guess);
   scene.style.visibility = 'hidden';
   const show = playCutscene({
