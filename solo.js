@@ -117,7 +117,7 @@ function tally(b) {
   const n = (...x) => b.answers.filter(r => x.includes(r.tier)).length, hit = n('exakt', 'richtig'), near = n('landung', 'kurs'), off = b.answers.length - hit - near;
   return [hit && `🎯 ${t`${hit} × genau richtig`}`, near && `👍 ${t`${near} × nah dran`}`, off && `❌ ${t`${off} × daneben`}`].filter(Boolean);
 }
-const post = b => `✈️ Guessflight${dayOf(b.code) ? ' #' + dayOf(b.code) : ''}: ${m0(b.score)}\n${tally(b).join('\n')}\n${t`Kommst du höher?`}`;
+const post = b => `✈️ ${t`Schätzflug`}${dayOf(b.code) ? ' #' + dayOf(b.code) : ''}: ${m0(b.score)}\n${tally(b).join('\n')}\n${t`Kommst du höher?`}`;
 const SHARE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7.500 7.500L12 3l4.500 4.500M5 12v7.500h14V12"/></svg>';
 /** nameForm: Formular für die Rangliste, solange der Flug noch keinen Namen hat. fresh: Der heutige Flug ist noch offen. */
 export function bookView(b, nameForm, fresh) {
