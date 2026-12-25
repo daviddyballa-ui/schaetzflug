@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './tools/db.mjs';
 const PORT = Number(process.env.PORT) || 4173, ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.mjs': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm', '.woff2': 'font/woff2' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
 const lan = Object.entries(os.networkInterfaces()).flatMap(([n, l]) => l.map(a => ({ n, ...a }))).find(a => a.family === 'IPv4' && !a.internal && /^(en|eth|wl)/.test(a.n))?.address || 'localhost';
 const { call } = await openDb();
 http.createServer(async (req, res) => {
