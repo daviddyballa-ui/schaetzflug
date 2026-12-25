@@ -1,0 +1,22 @@
+/* Cutscene: Die Bewegung rechnet cine.js, hier steht nur, wie die Ebenen liegen. */
+#cine { position: fixed; inset: 0; z-index: 20; overflow: hidden; cursor: pointer; contain: strict; }
+#cine canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#cine .cs-fleet { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+#cine .cs-plane { position: absolute; left: 0; top: 0; will-change: transform; }
+#cine .cs-plane .plane, #cine .cs-shot .plane { width: 100%; height: auto; max-height: none; animation: none; }
+/* Nahaufnahme: ein Bild je Held, bei mehreren schräg geteilt */
+#cine .cs-close { position: absolute; inset: 0; will-change: transform; }
+#cine .cs-shot { position: absolute; inset: 0; overflow: hidden; will-change: transform; }
+#cine .cs-shot > div { position: absolute; will-change: transform; }
+#cine .cs-shot .lid { transition: opacity .12s; }
+#cine .cs-shot .brow { transform-box: fill-box; transform-origin: center; transition: transform .16s cubic-bezier(.3, 1.6, .5, 1); }
+#cine .cs-shot.focus .lid { opacity: 1; }
+#cine .cs-shot.focus .brow.l { transform: translate(1.5px, 3px) rotate(17deg); }
+#cine .cs-shot.focus .brow.r { transform: translate(-1.5px, 3px) rotate(-17deg); }
+#cine .cs-bar { position: absolute; left: 0; right: 0; height: calc(8.5% + 3px); background: #060a1e; will-change: transform; }
+#cine .cs-bar.t { top: -3px; }
+#cine .cs-bar.b { bottom: -3px; }
+#cine .cs-scrim { position: absolute; left: 0; right: 0; bottom: 0; height: 52%; background: linear-gradient(#0a123000, #0a1230d9 62%); opacity: 0; }
+#cine .cs-cap { position: absolute; left: 5%; right: 5%; bottom: 11%; text-align: center; color: #fff; opacity: 0; will-change: transform, opacity; }
+#cine .cs-cap h2 { margin: 0; line-height: 1.08; letter-spacing: -.02em; text-wrap: balance; overflow-wrap: anywhere; text-shadow: 0 .05em 0 #0a1230, 0 .08em .5em #0a1230cc; }
+#cine .cs-cap p { margin: .35em 0 0; line-height: 1.25; text-wrap: balance; text-shadow: 0 .06em .5em #0a1230; }

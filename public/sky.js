@@ -71,7 +71,7 @@ function cloudRelief(w, h, balls, pal, { wrap = false, solid = false, grain = .0
     g.setTransform(1, 0, 0, 1, 0, 0); g.putImageData(img, 0, 0);
   });
 }
-const cloudSprite = rnd => {
+export const cloudSprite = rnd => {
   const balls = [], w = 360, h = 170;
   for (let i = 0, n = 9; i < n; i++) { const u = (i + .5) / n, hump = Math.sin(u * Math.PI) ** .8; balls.push([w * (.13 + u * .74), h * .66 - rnd() * 8, 20 + hump * 22 + rnd() * 8]); }
   for (let i = 0, n = 5 + rnd() * 3; i < n; i++) { const u = rnd(); balls.push([w * (.28 + u * .46), h * (.5 - Math.sin(u * Math.PI) * .16), 22 + rnd() * 20, 6]); }
@@ -84,7 +84,7 @@ const cloudSea = (W, H, scale, rnd, size, pal) => {
     const x = (i + rnd() * .9) / n * w, r = size * (.55 + rnd() ** 2 * 1.05) * (1 + row * .12);
     balls.push([x * q, (h * (.4 + row * .14) + Math.sin(x / w * TAU * 2 + row) * h * .04 + rnd() * size * .5) * q, r * q, row * size * .3 * q]);
   }
-  return { ...cloudRelief(w * q, h * q, balls, pal, { wrap: true, solid: true, grain: size > H * .09 ? .022 : .032, soft: .42 }), w, h };
+  return { ...cloudRelief(w * q, h * q, balls, pal, { wrap: true, solid: true, grain: size * .75 / w, soft: .42 }), w, h };
 };
 
 // ---------- Landschaft ----------
@@ -309,7 +309,7 @@ export function createSky(canvas) {
     for (const f of snow) {
       if (!reduce) { f.y += dt * (.035 + .02 * f.z) * f.z; f.x -= dt * .014 * f.z * (1 + speed); if (f.y > 1.03) f.y = -.03; if (f.x < -.05) f.x = 1.05; }
       const near = f.z > 1.2, d = near ? f.z * 11 : 1.6 + f.z * 3.4, run = 1 + Math.max(0, speed - 2) * f.z * (near ? .12 : .55);
-      g.globalAlpha = (near ? .2 : .35 + .55 * f.z) * (1 - alt * .72); g.drawImage((near ? blur : dot).c, f.x * W + Math.sin(t / 1300 * f.z + f.p) * 9, f.y * H, d * run, d);
+      g.globalAlpha = (near ? .2 : .35 + .55 * f.z) * (1 - alt * .72) / Math.sqrt(run); g.drawImage((near ? blur : dot).c, f.x * W + Math.sin(t / 1300 * f.z + f.p) * 9, f.y * H, d * run, d);
     }
     if (speed > 5) {
       g.globalCompositeOperation = 'lighter';
