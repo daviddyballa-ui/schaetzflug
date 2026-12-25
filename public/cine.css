@@ -7,6 +7,7 @@
 /* Nahaufnahme: ein Bild je Held, bei mehreren schräg geteilt */
 #cine .cs-close { position: absolute; inset: 0; will-change: transform; }
 #cine .cs-shot { position: absolute; inset: 0; overflow: hidden; will-change: transform; }
+#cine .cs-shot:only-child { overflow: visible; } /* allein im Bild: Beim Hereinfliegen darf nichts am Rahmen abgeschnitten werden */
 #cine .cs-shot > div { position: absolute; will-change: transform; }
 #cine .cs-shot .lid { transition: opacity .12s; }
 #cine .cs-shot .brow { transform-box: fill-box; transform-origin: center; transition: transform .16s cubic-bezier(.3, 1.6, .5, 1); }
