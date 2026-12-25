@@ -1,4 +1,4 @@
-import { $, $$, esc, num, FINISH, diffText, connect, store, uuid } from './common.js';
+import { $, $$, esc, num, FINISH, diffText, connect, store, uuid, standings, finaleTimes } from './common.js';
 import { OPTIONS, randomAvatar, headSvg, planeSvg } from './art.js';
 import { createSky } from './sky.js';
 
@@ -127,7 +127,7 @@ function pick() {
     return [at + ':result', viewResult];
   }
   if (state.phase === 'final') { // erst das Treppchen auf dem großen Bildschirm, dann der eigene Platz
-    const left = 4200 - (Date.now() - since);
+    const { top } = standings(state.players.map(p => ({ ...p }))), left = (top.length ? finaleTimes(top.map(p => p.place)).boom * 1000 + 900 : 0) - (Date.now() - since);
     if (left > 0) { revealTimer = setTimeout(render, left + 20); return ['final:wait', viewLook]; }
   }
   return { intro: [at, viewIntro], board: [at, viewBoard, updateBoard], final: ['final', viewFinal, updateFinal] }[state.phase];
