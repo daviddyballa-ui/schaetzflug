@@ -137,3 +137,10 @@ test('von außen ist nur die Spielfunktion erreichbar', async () => {
     assert.equal((await call({ t: 'create' }))[0].t, 'created');
   } finally { await db.exec('reset role'); }
 });
+test('Beitritt: geht die Antwort verloren, erkennt der zweite Versuch die Person wieder', async () => {
+  const { c } = await setup([]), token = '22222222-2222-4222-8222-222222222222', m = { t: 'join', pin: c.pin, name: 'Oma', av: {}, token };
+  const a = await call(m), b = await call(m);
+  assert.equal(a[0].token, token); assert.deepEqual(b[0], a[0]); assert.equal(state(b).players.length, 1);
+  assert.equal(code(await call({ ...m, token: '33333333-3333-4333-8333-333333333333' })), 'name');
+  assert.equal((await call({ ...m, name: 'Opa', token: 'quatsch' }))[0].t, 'joined');
+});

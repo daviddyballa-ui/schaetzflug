@@ -214,7 +214,9 @@ begin
       if nm = '' then return schaetzflug.err('name', 'Gib noch deinen Namen ein.'); end if;
       if exists (select 1 from schaetzflug.players x where x.pin = r.pin and lower(x.name) = lower(nm)) then return schaetzflug.err('name', '„' || nm || '“ fliegt schon mit. Nimm einen anderen Namen.'); end if;
       if (select count(*) from schaetzflug.players x where x.pin = r.pin) >= 20 then return schaetzflug.err('pin', 'Das Flugfeld ist voll. Es passen 20 Leute rein.'); end if;
-      insert into schaetzflug.players (pin, name, av) values (r.pin, nm, schaetzflug.avatar(m->'av')) returning * into p;
+      -- Das Handy bringt seinen Schlüssel mit. Geht die Antwort verloren, erkennt der zweite Versuch die Person wieder.
+      insert into schaetzflug.players (pin, name, av, token) values (r.pin, nm, schaetzflug.avatar(m->'av'),
+        case when tok ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then tok::uuid else gen_random_uuid() end) returning * into p;
       r.v := r.v + 1;
     else
       if p.seen_at < clock_timestamp() - interval '20 seconds' then r.v := r.v + 1; end if;
