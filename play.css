@@ -58,7 +58,7 @@ form .go { margin-top: 10px; }
 .net[hidden] { display: none; } .net u { margin-left: .4em; text-underline-offset: .2em; }
 
 /* ---------- Startseite ---------- */
-.langs { align-self: flex-end; } .langs .lang { min-height: 44px; }
+.langs { align-self: flex-end; } .langbox { min-height: 44px; }
 .screen > .quiet { align-self: center; min-height: 44px; background: #14213dcc; font-size: .95rem; }
 .viewHome { max-width: 860px; gap: 22px; }
 .viewHome > .title { margin-top: auto; } .viewHome > .doors { margin-bottom: auto; }
@@ -152,3 +152,53 @@ dd { margin: 0; white-space: nowrap; }
 .picks b { position: absolute; top: 10px; left: 10px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 9px; background: #fff; color: var(--ink); }
 .picks span { font-size: min(2.1rem, calc((min(100vw, 460px) / 2 - 40px) / (var(--n) * .64))); font-weight: 700; line-height: 1.15; }
 .picks small { font-size: .9rem; line-height: 1.2; overflow-wrap: anywhere; }
+
+/* ---------- Alleine ---------- */
+@media (min-width: 720px) { .doors { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); } .viewHome { max-width: 1040px; } }
+.doors .card > .go:last-of-type { margin-top: auto; }
+.mute { min-width: 44px; min-height: 40px; display: grid; place-items: center; color: #fff; border-radius: 10px; margin: -6px auto -6px 0; }
+.solo .viewSoloStart > form, .viewSoloWait > .card, .viewSoloLost > .card, .viewSoloResult > .pass { margin-block: auto; }
+.viewSoloStart .pass-top { text-align: center; } .viewSoloStart h1 { font-size: 1.45rem; }
+.fly { position: relative; height: 190px; border-radius: 18px; overflow: hidden; background: linear-gradient(#1c3a78, #5b8fd6 70%, #a9cdf2); }
+.fly .ground { position: absolute; inset: auto 0 0; height: 34px; background: #14213d; }
+.fly .jet { position: absolute; top: 0; left: 0; width: 132px; }
+.fly .flag { position: absolute; left: 50%; bottom: -30px; transform: translateX(-50%); white-space: nowrap; background: #14213d; color: #fff; padding: 2px 10px; border-radius: 9px; }
+.fly .beam { position: absolute; top: 0; bottom: 34px; width: 8px; margin-left: -4px; background: linear-gradient(#ffd23f00, var(--sun) 25%); box-shadow: 0 0 26px 8px #ffd23f66; transform: scaleY(0); transform-origin: top; transition: transform .35s ease-in; }
+.fly .aim { position: absolute; bottom: 4px; transform: translateX(-50%); background: var(--sun); padding: 2px 10px; border-radius: 9px; white-space: nowrap; opacity: 0; transition: opacity .25s .25s; }
+.fly.lit .beam { transform: none; } .fly.lit .aim { opacity: 1; }
+.fly.choice .flag { bottom: -22px; } .fly.good .flag { background: #16784a; } .fly.bad .flag { background: #b3261e; }
+.viewSoloResult .late { visibility: hidden; } .viewSoloResult .pass-top { text-align: center; gap: 4px; }
+.viewSoloResult .pass:not(.late) { animation: in .3s cubic-bezier(.2, .8, .3, 1); }
+.truth { font-size: 1.9rem; line-height: 1.15; } .truth small { font: 400 1rem B612, sans-serif; } .plus { font-size: 1.3rem; }
+.book { display: grid; gap: 12px; } .over { font-weight: 700; margin-bottom: -10px; }
+.alt { font-size: min(4.4rem, calc((min(100vw, 460px) - 60px) / (var(--n) * .6))); line-height: 1.05; white-space: nowrap; } .alt small { font: 700 .4em B612, sans-serif; color: var(--soft); }
+.scale { display: block; width: 100%; } .beat { font-size: 1.25rem; line-height: 1.2; } .book h2 { font-size: 1.1rem; }
+.route { position: relative; border-radius: 14px; overflow: hidden; background: linear-gradient(#14285a, #3f6bb0 75%, #7aa5dc); } .route svg { display: block; width: 100%; }
+.route .tip { position: absolute; width: 22%; transform: translate(-62%, -62%); }
+.marks { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; } .marks li { display: grid; justify-items: center; gap: 2px; min-width: 0; position: relative; } .marks b { font-size: .78rem; letter-spacing: -.04em; }
+.mates { list-style: none; padding: 0; display: grid; gap: 4px; text-align: left; margin-top: 6px; } .mates li { display: grid; grid-template-columns: 1.6em 34px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 4px 10px; border-radius: 10px; background: #e9eef8; } .mates .me { background: var(--sun); } .mates svg { width: 34px; height: 38px; } .mates .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.asked { list-style: none; padding: 0; display: grid; gap: 10px; } .asked li { display: grid; grid-template-columns: 24px 1fr; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+.go[data-do=dare] { display: flex; justify-content: center; align-items: center; gap: 10px; }
+.row a.second { display: grid; place-items: center; text-align: center; color: var(--ink); text-decoration: none; }
+.legal { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; } .legal a { color: #fff; min-height: 44px; display: grid; place-items: center; text-underline-offset: 3px; text-shadow: 0 1px 6px #050d24; }
+.shot { margin: 0; position: relative; height: 150px; border-radius: 12px; overflow: hidden; background: #dfe6f4; } .shot img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.shot figcaption { position: absolute; right: 0; bottom: 0; max-width: 100%; padding: 2px 8px; font-size: 10px; color: #fff; background: #14213dcc; border-radius: 8px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask .shot { height: min(150px, 20dvh); margin-bottom: 8px; } .viewIntro .shot { width: 100%; }
+.asks { font-weight: 700; margin-bottom: 4px; } .viewSoloResult .go { margin-top: 8px; }
+.alt small { margin-left: .25em; }
+/* Laptop und Stream: Frage groß links, Eingabe rechts, damit man es auch im Video lesen kann */
+@media (min-width: 900px) and (min-height: 560px) {
+  .solo .screen { max-width: 580px; } .solo .screen:is(.viewAsk, .viewPick) { max-width: 1180px; padding-block: 24px 28px; display: grid; gap: 14px 22px; }
+  .solo .screen.viewAsk { grid-template: auto auto auto minmax(0, 1fr) auto / minmax(0, 1.35fr) minmax(0, 1fr); } .solo .screen.viewPick { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1.1fr) minmax(0, 1fr); }
+  .solo :is(.viewAsk, .viewPick) > :is(.bar, .time) { grid-column: 1 / -1; } .solo .bar { font-size: 1.3rem; } .solo .time { height: 14px; border-radius: 7px; } .solo .time i { border-radius: 7px; }
+  .solo .viewAsk .ask { grid-area: 3 / 1 / 6; } .solo .ask { padding: 28px 34px; } .solo .ask .shot { height: 38vh; }
+  .solo .viewAsk > :is(.guess, .keys, #send) { grid-column: 2; } .solo .guess { min-height: 104px; } .solo .guess output { font-size: min(3rem, calc(400px / (var(--n) * .64))); line-height: 56px; height: 56px; } .solo .guess span { font-size: 1.1rem; }
+  .solo .keys { grid-auto-rows: minmax(48px, 1fr); gap: 9px; } .solo .keys button { font-size: 1.9rem; }
+  .solo .viewAsk #send { min-height: 72px; font-size: 1.4rem; }
+  .solo .picks span { font-size: min(3rem, calc(210px / (var(--n) * .64))); } .solo .picks small { font-size: 1.1rem; } .solo .picks b { width: 40px; height: 40px; font-size: 1.3rem; }
+  .solo .screen.viewIntro { max-width: 860px; } .solo .viewIntro h1.mid { font-size: 2.3rem; } .solo .viewIntro .shot { height: 34vh; } .solo .viewIntro .mine { display: none; }
+  .solo .screen.viewSoloResult { max-width: 960px; padding-block: 24px; } .solo .fly { height: 270px; } .solo .fly .jet { width: 200px; } .solo .fly :is(.flag, .aim) { font-size: 1.4rem; } .solo .fly .flag { bottom: -38px; }
+  .solo .viewSoloResult > .pass { width: 640px; align-self: center; } .solo .truth { font-size: 2.5rem; } .solo .asks { font-size: 1.15rem; }
+}
+#pin::placeholder { font: 400 1.15rem B612, sans-serif; letter-spacing: 0; }
