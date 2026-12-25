@@ -58,7 +58,7 @@ function signBoards(text, unit, maxW, nh, D) {
     const b = nh * .085, step = nh * .3, dots = []; // Glühbirnen im Rahmen
     for (let k = 0, n = Math.round((w - b * 2) / step); k <= n; k++) { const x = b + (w - b * 2) * k / n; dots.push([x, b], [x, h - b]); }
     for (let k = 1, n = Math.round((h - b * 2) / step); k < n; k++) { const y = b + (h - b * 2) * k / n; dots.push([b, y], [w - b, y]); }
-    dots.forEach(([x, y], i) => { const on = (Math.floor(i / 2) + odd) % 2; g.shadowColor = '#fff2b8'; g.shadowBlur = on ? nh * .16 * D : 0; g.fillStyle = on ? '#fffbe6' : '#b8791f'; g.beginPath(); g.arc(x, y, nh * .036, 0, TAU); g.fill(); });
+    dots.forEach(([x, y], i) => { if ((x === b || x === w - b) && (y === b || y === h - b)) { x += (x === b ? 1 : -1) * nh * .04; y += (y === b ? 1 : -1) * nh * .04; } const on = (Math.floor(i / 2) + odd) % 2; g.shadowColor = '#fff2b8'; g.shadowBlur = on ? nh * .16 * D : 0; g.fillStyle = on ? '#fffbe6' : '#b8791f'; g.beginPath(); g.arc(x, y, nh * .036, 0, TAU); g.fill(); });
     g.textAlign = 'center'; g.font = font(ns); g.shadowColor = '#ff9a2e'; g.shadowBlur = nh * .3 * D; g.fillStyle = '#fff6d6'; g.fillText(text, w / 2, padY + ns * .77); g.shadowBlur = 0; g.fillText(text, w / 2, padY + ns * .77);
     if (unit) { g.font = font(us); g.fillStyle = GOLD; g.fillText(unit, w / 2, h - padY * .95); }
   }) }));
