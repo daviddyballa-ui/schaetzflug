@@ -5,7 +5,8 @@ revoke all on schema schaetzflug from public;
 
 create table schaetzflug.questions (
   id text primary key, ord int not null, cat text not null, q text not null, a numeric not null check (a >= 0),
-  u text not null default '', i text not null default '', year boolean not null default false, active boolean not null default true
+  u text not null default '', i text not null default '', year boolean not null default false, active boolean not null default true,
+  img text not null default '', credit text not null default ''
 );
 create table schaetzflug.rooms (
   pin text primary key, token uuid not null default gen_random_uuid(), club uuid,
@@ -97,7 +98,7 @@ begin
   if fresh < need then
     r.seen := array(select s from unnest(r.seen) s where s not in (select q.id from schaetzflug.questions q where r.settings->'cats' ? q.cat));
   end if;
-  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'cat', cat, 'q', q, 'a', a, 'u', u, 'i', i, 'year', year)), '[]') into rest from (
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'cat', cat, 'q', q, 'a', a, 'u', u, 'i', i, 'year', year, 'img', img, 'credit', credit)), '[]') into rest from (
     select t.* from (select q.*, row_number() over (partition by q.cat order by random()) rn, random() rnd from schaetzflug.questions q
       where q.active and r.settings->'cats' ? q.cat and q.id <> all (r.seen)) t order by rn, rnd limit need) x;
   l := own || rest;
@@ -185,7 +186,7 @@ begin
     end loop;
     r := schaetzflug.apply_settings(r, '{"cats":[]}');
     r := schaetzflug.apply_settings(r, coalesce(m->'settings', '{}'));
-    if jsonb_typeof(m->'seen') = 'array' then r.seen := array(select left(x, 12) from jsonb_array_elements_text(m->'seen') x limit 500); end if;
+    if jsonb_typeof(m->'seen') = 'array' then r.seen := array(select left(x, 12) from jsonb_array_elements_text(m->'seen') x limit 2000); end if;
     r.wins := schaetzflug.wins(r.club);
     update schaetzflug.rooms set settings = r.settings, custom = r.custom, seen = r.seen, wins = r.wins where pin = r.pin;
     return jsonb_build_array(jsonb_build_object('t', 'created', 'pin', r.pin, 'token', r.token,

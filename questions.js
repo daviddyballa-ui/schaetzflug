@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // a = richtige Antwort, u = Einheit, i = Erklärung nach der Runde.
 // year: true -> Jahreszahl (Abstand zählt in Jahren, 100 Jahre daneben = 0 m).
 const Q = (cat, q, a, u, i, extra = {}) => ({ cat, q, a, u, i, ...extra });
@@ -153,6 +154,10 @@ const list = [
   Y('Geschichte', 'In welchem Jahr erschien der erste Asterix-Comic?', 1959, 'Zuerst als Fortsetzung in der französischen Zeitschrift „Pilote“.'),
   Y('Geschichte', 'In welchem Jahr meldete LEGO den Stein mit den Noppen zum Patent an, wie wir ihn heute kennen?', 1958, 'Steine von damals passen noch heute auf die neuen.'),
 ];
+
+// Der große Vorrat liegt in fragen.json, jede Frage mit Quelle (src) und Beleg aus Wikipedia.
+// Neue Fragen nur hinten anhängen: Die Nummer merkt sich, was eine Runde schon gespielt hat.
+list.push(...JSON.parse(readFileSync(new URL('./fragen.json', import.meta.url), 'utf8')));
 
 export const questions = list.map((q, n) => ({ id: 'q' + (n + 1), ...q }));
 export const categories = [...new Set(list.map(q => q.cat))];
