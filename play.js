@@ -203,11 +203,12 @@ app.addEventListener('input', e => {
 });
 
 // ---------- Figur ----------
-const TABS = { color: 'Flugzeug', skin: 'Haut', hair: 'Haare', hairColor: 'Haarfarbe', face: 'Gesicht', hat: 'Hut' };
+const TABS = { color: 'Flugzeug', skin: 'Haut', hair: 'Haare', hairColor: 'Haarfarbe', eyes: 'Augen', face: 'Gesicht', hat: 'Hut' };
 const NAMES = {
   color: ['Orange', 'Gelb', 'Grün', 'Hellblau', 'Rosa', 'Lila', 'Rot', 'Weiß', 'Türkis', 'Hellgrün', 'Blau', 'Braun'],
   hair: ['Keine Haare', 'Kurz', 'Stachelig', 'Lang', 'Halblang', 'Locken', 'Dutt', 'Zöpfe', 'Afro'],
   hairColor: ['Schwarz', 'Braun', 'Hellbraun', 'Blond', 'Rot', 'Grau', 'Weiß', 'Rosa'],
+  eyes: ['Braun', 'Dunkelbraun', 'Bernstein', 'Grün', 'Türkis', 'Blau', 'Grau', 'Violett'],
   face: ['Lächeln', 'Lachen', 'Brille', 'Sonnenbrille', 'Zwinkern', 'Sommersprossen', 'Bart', 'Schnurrbart'],
   hat: ['Kein Hut', 'Weihnachtsmütze', 'Fliegerhaube', 'Krone', 'Partyhut', 'Wollmütze', 'Geweih', 'Kopfhörer', 'Blume'],
 };
@@ -234,12 +235,14 @@ function drawTab() {
     if (tab === 'color') return planeSvg(x);
     if (tab !== 'hat') x.hat = 0;
     if (bald) x.hair = 1;
+    if (tab === 'eyes') return headSvg({ ...x, face: 0 }).replace(/viewBox="[^"]*"/, 'viewBox="-21 -17 42 32"');
     return headSvg(x).replace(/viewBox="[^"]*"/, `viewBox="${tab === 'hat' ? '-42 -66 84 100' : '-42 -49 84 86'}"`);
   };
+  const hint = bald ? 'Mit einer Frisur sieht man die Farbe.' : tab === 'eyes' && av.face === 3 ? 'Ohne Sonnenbrille sieht man die Farbe.' : '';
   const box = $('#options'), count = OPTIONS[tab], cols = count > 9 || count === 8 ? 4 : 3;
-  box.style.gridTemplate = `${bald ? 'auto ' : ''}repeat(${Math.ceil(count / cols)}, minmax(48px, 1fr)) / repeat(${cols}, 1fr)`;
+  box.style.gridTemplate = `${hint ? 'auto ' : ''}repeat(${Math.ceil(count / cols)}, minmax(48px, 1fr)) / repeat(${cols}, 1fr)`;
   box.setAttribute('aria-labelledby', 'tab-' + tab);
-  box.innerHTML = (bald ? '<p class="soft">Mit einer Frisur sieht man die Farbe.</p>' : '') + Array.from({ length: count }, (_, n) =>
+  box.innerHTML = (hint ? `<p class="soft">${hint}</p>` : '') + Array.from({ length: count }, (_, n) =>
     `<button data-opt="${n}" aria-pressed="${av[tab] === n}" aria-label="${NAMES[tab]?.[n] ?? `${TABS[tab]} ${n + 1}`}">${thumb(n)}</button>`).join('');
   box.scrollTop = 0;
 }
