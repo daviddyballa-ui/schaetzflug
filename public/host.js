@@ -1,7 +1,7 @@
 import { $, $$, esc, num, withUnit, diffText, connect, store, reduced, uuid, standings } from './common.js';
 import { headSvg, planeSvg, figureSvg, PLANES } from './art.js';
 import { createSky } from './sky.js';
-import { logoSvg } from './logo.js';
+import { logoSvg } from './logo.js?v=2';
 import { qrSvg } from './vendor.js';
 import { BASE } from './config.js';
 import { sound } from './sound.js';
